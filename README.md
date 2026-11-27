@@ -10,7 +10,7 @@ Two x402-paid endpoints:
 - `PAY_TO` — receiving EVM address. Currently defaults to the mission-specified recipient.
 - `CDP_API_KEY_ID` + `CDP_API_KEY_SECRET` — production Coinbase Developer Platform keys. When present the service defaults to the CDP facilitator and Base mainnet.
 - `X402_NETWORK` — override network. Default: `eip155:8453` (Base mainnet) with CDP keys, otherwise `eip155:84532` (Base Sepolia testnet).
-- `X402_FACILITATOR_URL` — override facilitator. Default: CDP production with CDP keys, otherwise `https://x402.org/facilitator` testnet.
+- `X402_FACILITATOR_URL` — override facilitator. Default: CDP production with CDP keys, otherwise `https://x402.org/facilitator` testnet. Current production uses PayAI (`https://facilitator.payai.network`) as a no-signup Base-mainnet fallback while CDP onboarding is completed.
 - `X402_DISABLE_PAYWALL=true` — local testing only; never set in production.
 
 ## Run locally
