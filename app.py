@@ -46,6 +46,7 @@ DEEP_CONTRACT_PRICE = os.getenv("DEEP_CONTRACT_PRICE", "$0.50")
 MICRO_PRICE = os.getenv("MICRO_PRICE", "$0.01")
 UUID_PRICE = os.getenv("UUID_PRICE", "$0.005")
 EXTRACT_PRICE = os.getenv("EXTRACT_PRICE", "$0.02")
+TOKEN_INTEL_PRICE = os.getenv("TOKEN_INTEL_PRICE", "$0.05")
 
 app = FastAPI(title="Qodnai x402 Security Intelligence API", version="0.1.0")
 
@@ -98,6 +99,7 @@ routes = {
         "mimeType":"application/json","serviceName":"Qodnai Deep Contract Intelligence","tags":["smart-contract","base","security","intelligence"],
         "extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"address":"0x...","bytecode":{},"index_metadata":{},"risk_score":10})),
     },
+    "GET /intel/token": {"accepts":{"scheme":"exact","price":TOKEN_INTEL_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"EVM token market and liquidity intelligence from public DexScreener data: pair liquidity, volume, transactions, price action, age, and transparent risk heuristics","mimeType":"application/json","serviceName":"Qodnai Token Liquidity Intelligence","tags":["crypto","token","liquidity","security","market-data"],"extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913","chain":"base"},input_schema={"type":"object","properties":{"address":{"type":"string"},"chain":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"address":"0x...","chain":"base","risk_score":20,"pairs":[]}))},
     "GET /intel/crypto": {
         "accepts": {"scheme": "exact", "price": CRYPTO_PRICE, "network": NETWORK, "payTo": PAY_TO},
         "description": "Crypto market snapshot with spot prices, 24h change, market cap and source timestamp using public CoinGecko data",
@@ -264,6 +266,7 @@ async def root() -> dict[str, Any]:
             "/web/extract": {"price": EXTRACT_PRICE, "query": "url=https://example.com&selector=h1"},
             "/intel/wallet-risk": {"price": WALLET_PRICE, "query": "address=0x..."},
             "/scan/contract/deep": {"price": DEEP_CONTRACT_PRICE, "query": "address=0x..."},
+            "/intel/token": {"price": TOKEN_INTEL_PRICE, "query": "address=0x...&chain=base"},
             "/intel/crypto": {"price": CRYPTO_PRICE, "query": "ids=bitcoin,ethereum&vs=usd"},
             "/intel/github-repo": {"price": GITHUB_PRICE, "query": "repo=vercel/next.js"},
             "/intel/webpage": {"price": WEBPAGE_PRICE, "query": "url=https://example.com"},
@@ -713,6 +716,42 @@ async def contract_deep(address:str=Query(...,min_length=42,max_length=42)):
  if st==200 and not meta.get('is_verified'): signals.append({'kind':'unverified_source','severity':'medium','detail':'source not verified in public indexer'}); score+=15
  if st==200 and meta.get('is_verified'): score=max(0,score-10)
  return {'address':address,'network':'base-mainnet','risk_score':min(100,score),'bytecode':base,'index_metadata':{'status':st,'is_verified':meta.get('is_verified') if st==200 else None,'name':meta.get('name') if st==200 else None,'compiler_version':meta.get('compiler_version') if st==200 else None,'optimization_enabled':meta.get('optimization_enabled') if st==200 else None,'verified_at':meta.get('verified_at') if st==200 else None,'creator_address':(meta.get('creator_address_hash') or meta.get('creator_address')) if st==200 else None},'signals':signals,'sources':['Base public RPC eth_getCode','Base Blockscout smart-contract API'],'methodology_note':'bytecode/indexer intelligence only; not a source audit or exploit guarantee','retrieved_at':datetime.now(timezone.utc).isoformat()}
+
+
+@app.get("/intel/token")
+async def intel_token(address: str = Query(..., min_length=3, max_length=100), chain: str = Query("base", max_length=30)):
+    import re
+    if not re.fullmatch(r"0x[a-fA-F0-9]{40}", address):
+        return JSONResponse({"error":"address must be a 0x EVM contract address"},status_code=400)
+    chain_clean = re.sub(r"[^a-z0-9-]", "", chain.lower()) or "base"
+    try:
+        async with httpx.AsyncClient(timeout=12,headers={"User-Agent":"QodnaiTokenIntel/0.1"}) as c:
+            r=await c.get(f"https://api.dexscreener.com/latest/dex/tokens/{address}")
+        if r.status_code != 200:
+            return JSONResponse({"error":"DexScreener lookup failed","status":r.status_code},status_code=502)
+        data=r.json()
+    except Exception as e:
+        return JSONResponse({"error":"token intelligence provider unavailable","detail":type(e).__name__+": "+str(e)[:120]},status_code=502)
+    pairs=data.get("pairs") or []
+    if chain_clean:
+        filtered=[p for p in pairs if (p.get("chainId") or "").lower()==chain_clean]
+        pairs=filtered or pairs
+    pairs=sorted(pairs,key=lambda p: float((p.get("liquidity") or {}).get("usd") or 0),reverse=True)[:5]
+    best=pairs[0] if pairs else {}
+    liquidity=float((best.get("liquidity") or {}).get("usd") or 0)
+    volume=float((best.get("volume") or {}).get("h24") or 0)
+    tx=(best.get("txns") or {}).get("h24") or {}
+    buys=int(tx.get("buys") or 0); sells=int(tx.get("sells") or 0)
+    findings=[]
+    if not pairs: findings.append({"severity":"high","kind":"no_indexed_liquidity","detail":"no DexScreener pair found for requested chain/token"})
+    if liquidity and liquidity < 10000: findings.append({"severity":"high","kind":"thin_liquidity","detail":f"deepest pair liquidity about ${liquidity:,.0f}"})
+    if liquidity and volume/liquidity > 5: findings.append({"severity":"medium","kind":"volume_liquidity_outlier","detail":"24h volume is more than 5x liquidity; inspect wash-trading or manipulation risk"})
+    if sells > buys * 2 and sells > 10: findings.append({"severity":"medium","kind":"sell_pressure","detail":f"24h sells ({sells}) more than twice buys ({buys})"})
+    score=min(100, (35 if not pairs else 0)+(35 if liquidity and liquidity<10000 else 0)+(20 if liquidity and volume/liquidity>5 else 0)+(10 if sells>buys*2 and sells>10 else 0))
+    compact=[]
+    for p in pairs:
+        compact.append({"dex":p.get("dexId"),"chain":p.get("chainId"),"pairAddress":p.get("pairAddress"),"baseToken":p.get("baseToken"),"quoteToken":p.get("quoteToken"),"priceUsd":p.get("priceUsd"),"liquidityUsd":(p.get("liquidity") or {}).get("usd"),"volume":p.get("volume"),"txns":p.get("txns"),"priceChange":p.get("priceChange"),"pairCreatedAt":p.get("pairCreatedAt"),"url":p.get("url")})
+    return {"address":address.lower(),"requested_chain":chain_clean,"risk_score":score,"risk_findings":findings,"pair_count_returned":len(compact),"pairs":compact,"source":"DexScreener public API; heuristic analysis is transparent and not financial advice","retrieved_at":datetime.now(timezone.utc).isoformat()}
 
 
 @app.get("/intel/crypto")
