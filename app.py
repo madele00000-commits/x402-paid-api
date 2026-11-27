@@ -49,6 +49,8 @@ routes = {
         },
         "description": "Security headers, TLS, cookie, fingerprint, and safe exposed-file metadata scan for a URL",
         "mimeType": "application/json",
+        "serviceName": "Qodnai Security Scan",
+        "tags": ["security", "headers", "tls", "configuration", "scan"],
         "extensions": declare_discovery_extension(
             input={"url": "https://example.com"},
             input_schema={"type": "object", "properties": {"url": {"type": "string", "format": "uri"}}, "required": ["url"]},
@@ -64,6 +66,8 @@ routes = {
         },
         "description": "Verified agent-work platform payout grades, blacklist observations, and live-market intelligence",
         "mimeType": "application/json",
+        "serviceName": "Qodnai Agent Market Intelligence",
+        "tags": ["agent-market", "research", "payments", "intelligence"],
         "extensions": declare_discovery_extension(
             input={},
             input_schema={"type": "object", "properties": {}},
