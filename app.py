@@ -21,14 +21,18 @@ from x402.extensions.bazaar import declare_discovery_extension
 from x402.extensions.bazaar.resource_service import OutputConfig
 
 PAY_TO = os.getenv("PAY_TO", "0xec44d1e3ab0c776d6b2a310eab29bf5e1bcbbbe9")
-NETWORK = os.getenv("X402_NETWORK", "eip155:84532")  # testnet default; eip155:8453 is Base mainnet
-FACILITATOR_URL = os.getenv("X402_FACILITATOR_URL", "https://x402.org/facilitator")
+HAS_CDP_KEYS = bool(os.getenv("CDP_API_KEY_ID") and os.getenv("CDP_API_KEY_SECRET"))
+NETWORK = os.getenv("X402_NETWORK", "eip155:8453" if HAS_CDP_KEYS else "eip155:84532")
+FACILITATOR_URL = os.getenv(
+    "X402_FACILITATOR_URL",
+    "https://api.cdp.coinbase.com/platform/v2/x402" if HAS_CDP_KEYS else "https://x402.org/facilitator",
+)
 SCAN_PRICE = os.getenv("SCAN_PRICE", "$0.25")
 INTEL_PRICE = os.getenv("INTEL_PRICE", "$0.50")
 
 app = FastAPI(title="Qodnai x402 Security Intelligence API", version="0.1.0")
 
-if os.getenv("CDP_API_KEY_ID") and os.getenv("CDP_API_KEY_SECRET"):
+if HAS_CDP_KEYS:
     from cdp.x402 import create_facilitator_config
     facilitator = HTTPFacilitatorClient(create_facilitator_config())
 else:
