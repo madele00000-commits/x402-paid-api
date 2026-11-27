@@ -79,3 +79,16 @@ Validated locally with paywall disabled:
 - `/scan/url-reputation?url=https://example.com` → HTTP 200 heuristic reputation JSON; example.com scored low visible risk.
 - `/scan/contract?address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` → HTTP 200 Base bytecode sanity JSON; opcode detection uses PUSH-data-aware decoding.
 - `/intel/dead-platforms` → HTTP 200 machine-readable blacklist feed.
+
+
+## Demand-backed catalog expansion local validation — 2026-11-27
+
+Demand source: x402-list public API traction across 1,200 services. Category aggregates observed: Finance ~$229,870 30d volume (heavily concentrated), AI ~$25,297, Data ~$4,180 with ~614,674 transactions, Blockchain ~$2,729, Verification ~$912.
+
+Validated locally with paywall disabled:
+
+- `/intel/crypto?ids=bitcoin,ethereum&vs=usd` → HTTP 200 live CoinGecko market JSON.
+- `/intel/github-repo?repo=vercel/next.js` → HTTP 200 repository health JSON.
+- `/intel/webpage?url=https://example.com` → HTTP 200 structured webpage snapshot.
+- `POST /text/summarize` → HTTP 200 deterministic extractive summary; explicitly non-LLM.
+- `POST /code/review-lite` → HTTP 200 deterministic security findings on a test snippet.

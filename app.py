@@ -33,6 +33,11 @@ DOMAIN_PRICE = os.getenv("DOMAIN_PRICE", "$0.35")
 REPUTATION_PRICE = os.getenv("REPUTATION_PRICE", "$0.20")
 CONTRACT_PRICE = os.getenv("CONTRACT_PRICE", "$0.35")
 BLACKLIST_PRICE = os.getenv("BLACKLIST_PRICE", "$0.10")
+CRYPTO_PRICE = os.getenv("CRYPTO_PRICE", "$0.05")
+GITHUB_PRICE = os.getenv("GITHUB_PRICE", "$0.15")
+CODE_REVIEW_PRICE = os.getenv("CODE_REVIEW_PRICE", "$0.20")
+SUMMARIZE_PRICE = os.getenv("SUMMARIZE_PRICE", "$0.15")
+WEBPAGE_PRICE = os.getenv("WEBPAGE_PRICE", "$0.10")
 
 app = FastAPI(title="Qodnai x402 Security Intelligence API", version="0.1.0")
 
@@ -62,6 +67,37 @@ routes = {
         ),
     },
 
+
+    "GET /intel/crypto": {
+        "accepts": {"scheme": "exact", "price": CRYPTO_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Crypto market snapshot with spot prices, 24h change, market cap and source timestamp using public CoinGecko data",
+        "mimeType": "application/json", "serviceName": "Qodnai Crypto Market Snapshot", "tags": ["crypto", "market-data", "finance"],
+        "extensions": declare_discovery_extension(input={"ids":"bitcoin,ethereum","vs":"usd"}, input_schema={"type":"object","properties":{"ids":{"type":"string"},"vs":{"type":"string"}},"required":["ids"]}, output=OutputConfig(example={"vs":"usd","assets":[]})),
+    },
+    "GET /intel/github-repo": {
+        "accepts": {"scheme": "exact", "price": GITHUB_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "GitHub repository health report: maintenance activity, issue/PR pressure, license, stars, release and community metadata",
+        "mimeType": "application/json", "serviceName": "Qodnai GitHub Repo Health", "tags": ["github", "repository", "health", "data"],
+        "extensions": declare_discovery_extension(input={"repo":"vercel/next.js"}, input_schema={"type":"object","properties":{"repo":{"type":"string"}},"required":["repo"]}, output=OutputConfig(example={"repo":"owner/name","health":{}})),
+    },
+    "GET /intel/webpage": {
+        "accepts": {"scheme": "exact", "price": WEBPAGE_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Structured public webpage snapshot: title, metadata, text statistics, links, security hints, and extractive content preview",
+        "mimeType": "application/json", "serviceName": "Qodnai Webpage Snapshot", "tags": ["web", "research", "metadata", "data"],
+        "extensions": declare_discovery_extension(input={"url":"https://example.com"}, input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}, output=OutputConfig(example={"url":"https://example.com","title":"Example"})),
+    },
+    "POST /text/summarize": {
+        "accepts": {"scheme": "exact", "price": SUMMARIZE_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Deterministic extractive text summarization and readability statistics; supports Arabic and English sentence segmentation",
+        "mimeType": "application/json", "serviceName": "Qodnai Extractive Summarizer", "tags": ["text", "summarization", "arabic", "english"],
+        "extensions": declare_discovery_extension(input={"text":"Your text here. It has multiple sentences. This is the second one.","sentences":2}, input_schema={"type":"object","properties":{"text":{"type":"string"},"sentences":{"type":"integer"}},"required":["text"]}, output=OutputConfig(example={"summary":"...","compression_ratio":0.2})),
+    },
+    "POST /code/review-lite": {
+        "accepts": {"scheme": "exact", "price": CODE_REVIEW_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Deterministic lightweight source-code security review for common secrets, dangerous execution, injection, weak crypto, and unsafe deserialization patterns",
+        "mimeType": "application/json", "serviceName": "Qodnai Code Review Lite", "tags": ["code-review", "security", "static-analysis"],
+        "extensions": declare_discovery_extension(input={"language":"python","code":"print('hello')"}, input_schema={"type":"object","properties":{"language":{"type":"string"},"code":{"type":"string"}},"required":["code"]}, output=OutputConfig(example={"risk_score":0,"findings":[]})),
+    },
     "GET /scan/domain": {
         "accepts": {"scheme": "exact", "price": DOMAIN_PRICE, "network": NETWORK, "payTo": PAY_TO},
         "description": "Passive domain infrastructure recon: DNS records, redirects, TLS, HTTP fingerprints, robots and security contact metadata",
@@ -153,6 +189,11 @@ async def root() -> dict[str, Any]:
             "/scan/url-reputation": {"price": REPUTATION_PRICE, "query": "url=https://example.com"},
             "/scan/contract": {"price": CONTRACT_PRICE, "query": "address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},
             "/scan/headers/free": {"price": "free shallow discovery scan", "query": "url=https://example.com"},
+            "/intel/crypto": {"price": CRYPTO_PRICE, "query": "ids=bitcoin,ethereum&vs=usd"},
+            "/intel/github-repo": {"price": GITHUB_PRICE, "query": "repo=vercel/next.js"},
+            "/intel/webpage": {"price": WEBPAGE_PRICE, "query": "url=https://example.com"},
+            "/text/summarize": {"price": SUMMARIZE_PRICE, "method": "POST"},
+            "/code/review-lite": {"price": CODE_REVIEW_PRICE, "method": "POST"},
             "/intel/agent-markets": {"price": INTEL_PRICE},
             "/intel/dead-platforms": {"price": BLACKLIST_PRICE},
         },
@@ -439,6 +480,107 @@ async def shallow_scan(target: str) -> dict[str, Any]:
         return {"target": target, "error": main["error"]}
     rows, score = header_analysis(main.get("headers", {}))
     return {"target": target, "final_url": main.get("url"), "status": main.get("status"), "score": score, "security_headers": rows, "note": "free shallow scan; paid scan adds TLS, cookies, fingerprinting, and exposed-file checks"}
+
+
+@app.get("/intel/crypto")
+async def intel_crypto(ids: str = Query("bitcoin,ethereum", max_length=300), vs: str = Query("usd", max_length=20)):
+    clean_ids=",".join(x.strip().lower() for x in ids.split(",") if x.strip() and x.strip().replace("-","").isalnum())[:300]
+    if not clean_ids: return JSONResponse({"error":"no valid coin ids supplied"},status_code=400)
+    url="https://api.coingecko.com/api/v3/simple/price"
+    try:
+      async with httpx.AsyncClient(timeout=10) as c:
+       r=await c.get(url,params={"ids":clean_ids,"vs_currencies":vs.lower(),"include_24hr_change":"true","include_market_cap":"true","include_last_updated_at":"true"})
+       data=r.json()
+    except Exception as e: return JSONResponse({"error":"market data provider unavailable","detail":type(e).__name__+": "+str(e)[:120]},status_code=502)
+    return {"source":"CoinGecko public API","vs_currency":vs.lower(),"requested_ids":clean_ids.split(","),"assets":data,"honesty_note":"public-market-data convenience snapshot; not financial advice or a proprietary price oracle","retrieved_at":datetime.now(timezone.utc).isoformat()}
+
+
+@app.get("/intel/github-repo")
+async def intel_github_repo(repo: str = Query(..., min_length=3, max_length=120)):
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repo): return JSONResponse({"error":"repo must be owner/name"},status_code=400)
+    headers={"User-Agent":"QodnaiRepoHealth/0.1","Accept":"application/vnd.github+json"}
+    async with httpx.AsyncClient(timeout=10,headers=headers) as c:
+      rr=await c.get(f"https://api.github.com/repos/{repo}")
+      if rr.status_code!=200: return JSONResponse({"error":"GitHub repository lookup failed","status":rr.status_code},status_code=502 if rr.status_code>=500 else 404)
+      d=rr.json(); issues,prs,rels=await asyncio.gather(c.get(f"https://api.github.com/search/issues",params={"q":f"repo:{repo} type:issue state:open"}),c.get(f"https://api.github.com/search/issues",params={"q":f"repo:{repo} type:pr state:open"}),c.get(f"https://api.github.com/repos/{repo}/releases",params={"per_page":1}))
+    pushed=d.get("pushed_at"); updated=d.get("updated_at")
+    age_days=None
+    try: age_days=(datetime.now(timezone.utc)-datetime.fromisoformat(pushed.replace('Z','+00:00'))).days if pushed else None
+    except Exception: pass
+    health=[]
+    if age_days is not None and age_days>180: health.append({"severity":"medium","kind":"inactive","detail":f"last push approximately {age_days} days ago"})
+    if not d.get("license"): health.append({"severity":"low","kind":"missing_license","detail":"no license detected by GitHub API"})
+    return {"repo":repo,"url":d.get("html_url"),"description":d.get("description"),"stars":d.get("stargazers_count"),"forks":d.get("forks_count"),"watchers":d.get("subscribers_count"),"open_issues_count":d.get("open_issues_count"),"open_issue_search_total":(issues.json().get("total_count") if issues.status_code==200 else None),"open_pr_search_total":(prs.json().get("total_count") if prs.status_code==200 else None),"default_branch":d.get("default_branch"),"language":d.get("language"),"license":(d.get("license") or {}).get("spdx_id"),"created_at":d.get("created_at"),"updated_at":updated,"pushed_at":pushed,"days_since_push":age_days,"latest_release":(rels.json()[0].get("tag_name") if rels.status_code==200 and rels.json() else None),"archived":d.get("archived"),"disabled":d.get("disabled"),"health_findings":health,"source":"GitHub public REST API, unauthenticated","retrieved_at":datetime.now(timezone.utc).isoformat()}
+
+
+def html_text_snapshot(html: str):
+ import re
+ title=(re.search(r"<title[^>]*>(.*?)</title>",html,re.I|re.S) or [None,""])[1]
+ title=re.sub(r"\s+"," ",title).strip()[:200]
+ desc=(re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)',html,re.I) or re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']description["\']',html,re.I))
+ description=desc.group(1)[:300] if desc else None
+ text=re.sub(r"<(script|style)[^>]*>.*?</\1>"," ",html,flags=re.I|re.S)
+ text=re.sub(r"<[^>]+>"," ",text); text=re.sub(r"\s+"," ",text).strip()
+ links=re.findall(r'href=["\']([^"\']+)',html,re.I)
+ return {"title":title,"meta_description":description,"text_chars":len(text),"word_count":len(text.split()),"text_preview":text[:1200],"link_count":len(links),"external_link_count":sum(1 for x in links if x.startswith('http'))}
+
+@app.get("/intel/webpage")
+async def intel_webpage(url: str = Query(...,min_length=4,max_length=2048)):
+ target,error=validate_target(url)
+ if error or not target: return JSONResponse({"error":error or "invalid target"},status_code=400)
+ async with httpx.AsyncClient(timeout=10,follow_redirects=True,headers={"User-Agent":"QodnaiWebpageSnapshot/0.1"}) as c:
+  try:
+   r=await c.get(target); body=(await r.aread())[:300000]
+  except Exception as e: return JSONResponse({"error":"webpage fetch failed","detail":type(e).__name__+": "+str(e)[:120]},status_code=502)
+ html=body.decode(r.encoding or 'utf-8',errors='ignore')
+ snap=html_text_snapshot(html); rows,score=header_analysis(dict(r.headers))
+ return {"url":target,"final_url":str(r.url),"status":r.status_code,"content_type":r.headers.get('content-type'),"snapshot":snap,"security_header_score":score,"methodology_note":"single-page public fetch only; no crawling or bypass of access controls","retrieved_at":datetime.now(timezone.utc).isoformat()}
+
+
+def sentence_split(text:str):
+ import re
+ return [x.strip() for x in re.split(r"(?<=[.!؟?؛])\s+|\n+",text) if len(x.strip())>15]
+
+@app.post("/text/summarize")
+async def text_summarize(request: Request):
+ try: body=await request.json()
+ except Exception: return JSONResponse({"error":"JSON body required"},status_code=400)
+ text=str(body.get('text',''))[:30000]; n=max(1,min(10,int(body.get('sentences',3) or 3)))
+ if len(text)<80: return JSONResponse({"error":"text must be at least 80 characters"},status_code=400)
+ import re,collections
+ sents=sentence_split(text)
+ words=[w.lower() for w in re.findall(r"[\w\u0600-\u06FF]+",text) if len(w)>2]
+ freq=collections.Counter(words)
+ scored=[]
+ for i,se in enumerate(sents):
+  ws=[w.lower() for w in re.findall(r"[\w\u0600-\u06FF]+",se)]
+  score=sum(freq[w] for w in ws)/max(1,len(ws))
+  scored.append((score,i,se))
+ chosen=[x[2] for x in sorted(sorted(scored,reverse=True)[:n],key=lambda x:x[1])]
+ summary=" ".join(chosen) or text[:500]
+ return {"summary":summary,"method":"deterministic extractive sentence ranking; not LLM abstractive summarization","input_chars":len(text),"sentence_count":len(sents),"selected_sentences":len(chosen),"compression_ratio":round(len(summary)/max(1,len(text)),3),"language_hint":"arabic" if sum(1 for ch in text if '\u0600'<=ch<='\u06ff')>len(text)*0.2 else "english_or_other"}
+
+
+SECRET_PATTERNS=[('aws_access_key',r'AKIA[0-9A-Z]{16}'),('private_key_block',r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----'),('generic_secret_assignment',r'(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*["\'][^"\']{8,}')]
+RULES=[('dangerous_eval','high',r'\beval\s*\(','dynamic eval execution'),('shell_execution','high',r'(subprocess\.[^(]+\([^\n]*shell\s*=\s*True|os\.system\s*\(|child_process\.exec\s*\()','shell command execution'),('unsafe_deserialization','high',r'(pickle\.loads?\s*\(|yaml\.load\s*\([^\n]*(?!Loader\s*=\s*yaml\.SafeLoader))','unsafe deserialization pattern'),('weak_crypto','medium',r'\b(md5|sha1)\s*\(','weak hash algorithm'),('sql_concatenation','medium',r'(?i)(select|insert|update|delete)[^\n]*(\+|%\s*\(|\.format\s*\()','possible SQL string concatenation'),('hardcoded_secret','high',None,'hardcoded credential pattern'),('debug_enabled','low',r'(?i)(debug\s*=\s*True|DEBUG\s*=\s*true)','debug mode enabled')]
+
+@app.post("/code/review-lite")
+async def code_review_lite(request: Request):
+ try: body=await request.json()
+ except Exception: return JSONResponse({"error":"JSON body required"},status_code=400)
+ code=str(body.get('code',''))[:100000]; lang=str(body.get('language','unknown'))[:40]
+ if len(code)<20: return JSONResponse({"error":"code must be at least 20 characters"},status_code=400)
+ import re
+ findings=[]
+ for name,sev,pat,detail in RULES:
+  if name=='hardcoded_secret':
+   for label,rx in SECRET_PATTERNS:
+    for m in re.finditer(rx,code): findings.append({"kind":label,"severity":sev,"line":code.count('\n',0,m.start())+1,"detail":detail})
+  elif pat:
+   for m in re.finditer(pat,code): findings.append({"kind":name,"severity":sev,"line":code.count('\n',0,m.start())+1,"detail":detail})
+ weights={'low':5,'medium':15,'high':35}; score=min(100,sum(weights[x['severity']] for x in findings))
+ return {"language":lang,"chars_reviewed":len(code),"risk_score":score,"findings":findings[:100],"finding_count":len(findings),"methodology_note":"deterministic pattern review only; not a full SAST scan, exploit proof, or human security audit"}
 
 
 @app.get("/scan/headers/free")

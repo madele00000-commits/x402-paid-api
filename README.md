@@ -45,7 +45,15 @@ Current production catalog:
 | `GET /scan/domain` | $0.35 | Passive DNS, redirect, TLS, metadata-file, and infrastructure recon |
 | `GET /scan/contract` | $0.35 | Base EVM bytecode existence/proxy/opcode sanity check |
 | `GET /intel/dead-platforms` | $0.10 | Machine-readable dead/cancelled/high-risk agent-platform feed |
+| `GET /intel/crypto` | $0.05 | CoinGecko crypto market snapshot with transparent public-source labeling |
+| `GET /intel/github-repo` | $0.15 | GitHub repository health/maintenance report |
+| `GET /intel/webpage` | $0.10 | Structured public webpage metadata/text snapshot |
+| `POST /text/summarize` | $0.15 | Deterministic extractive Arabic/English summarization, explicitly non-LLM |
+| `POST /code/review-lite` | $0.20 | Deterministic lightweight source-code security pattern review |
 | `GET /intel/agent-markets` | $0.50 | Broader verified agent-market research dataset |
+
+
+Demand evidence used for expansion (x402-list.com public traction data, 2026-11-27): Finance led measured 30d volume (~$229.9k, heavily concentrated in Laso Finance); AI followed (~$25.3k volume, 543k transactions); Data had ~$4.2k volume and the largest broad transaction base (614k transactions); Blockchain ~$2.7k; Verification ~$0.9k. This is why the catalog prioritizes market/data/research/security-verification endpoints that can be served honestly at zero marginal cost.
 
 Pricing strategy: keep low entry prices while building verifiable on-chain transaction history. Later ladder: $0.10 intelligence micro-feeds → $0.20-0.35 focused scans → $0.50-1.00 bundled reports → $2-5 batch or refreshable intelligence products. Prices only rise after output quality and real buyer usage justify it.
 
