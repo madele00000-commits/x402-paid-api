@@ -13,9 +13,10 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import httpx
+import jwt
 from fastapi import FastAPI, Query, Request
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from x402 import x402ResourceServer
 from x402.http import HTTPFacilitatorClient
 from x402.http.middleware.fastapi import payment_middleware
@@ -199,11 +200,99 @@ routes = {
 
 x402_middleware = payment_middleware(routes, resource_server, sync_facilitator_on_start=True)
 
+SKYFIRE_ENABLED = os.getenv("SKYFIRE_ENABLED", "true").lower() == "true"
+SKYFIRE_API_KEY = os.getenv("SKYFIRE_API_KEY", "")
+SKYFIRE_API_URL = os.getenv("SKYFIRE_API_URL", "https://api.skyfire.xyz").rstrip("/")
+SKYFIRE_JWKS_URL = os.getenv("SKYFIRE_JWKS_URL", "https://app.skyfire.xyz/.well-known/jwks.json")
+SKYFIRE_ISSUER = os.getenv("SKYFIRE_ISSUER", "https://app.skyfire.xyz")
+SKYFIRE_ISSUERS = {x.strip() for x in os.getenv("SKYFIRE_ISSUERS", SKYFIRE_ISSUER + ",https://api.skyfire.xyz").split(",") if x.strip()}
+SKYFIRE_AGENT_ID = os.getenv("SKYFIRE_AGENT_ID", "")
+SKYFIRE_SERVICE_IDS = {x.strip() for x in os.getenv("SKYFIRE_SERVICE_IDS", "").split(",") if x.strip()}
+skyfire_jwks = jwt.PyJWKClient(SKYFIRE_JWKS_URL, cache_keys=True) if SKYFIRE_ENABLED else None
+
+
+def skyfire_price_for(request: Request) -> str | None:
+    config = routes.get(f"{request.method} {request.url.path}")
+    if not config:
+        return None
+    return str(config["accepts"]["price"]).lstrip("$")
+
+
+async def skyfire_verify_token(token: str) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    if not SKYFIRE_ENABLED:
+        return None, JSONResponse({"error": "skyfire_disabled"}, status_code=503)
+    if not SKYFIRE_API_KEY or not SKYFIRE_AGENT_ID or not SKYFIRE_SERVICE_IDS:
+        return None, JSONResponse({"error": "skyfire_not_configured"}, status_code=503)
+    try:
+        assert skyfire_jwks is not None
+        signing_key = await asyncio.to_thread(skyfire_jwks.get_signing_key_from_jwt, token)
+        header = jwt.get_unverified_header(token)
+        payload = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["ES256"],
+            options={"require": ["exp", "iat", "iss", "aud"], "verify_aud": False, "verify_iss": False},
+        )
+    except Exception as exc:
+        return None, JSONResponse({"error": "invalid_kyapay_token", "detail": type(exc).__name__}, status_code=401)
+    if payload.get("iss") not in SKYFIRE_ISSUERS:
+        return None, JSONResponse({"error": "wrong_token_issuer"}, status_code=403)
+    typ = str(header.get("typ") or "")
+    if typ not in ("pay+jwt", "kya-pay+jwt"):
+        return None, JSONResponse({"error": "payment_token_required", "detail": "Only pay or kya-pay tokens are accepted for paid endpoints"}, status_code=402)
+    if payload.get("aud") != SKYFIRE_AGENT_ID:
+        return None, JSONResponse({"error": "wrong_seller_agent"}, status_code=403)
+    if payload.get("ssi") not in SKYFIRE_SERVICE_IDS:
+        return None, JSONResponse({"error": "wrong_seller_service"}, status_code=403)
+    return {"header": header, "payload": payload}, None
+
+
+async def skyfire_charge_token(token: str, amount: str) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.post(
+                f"{SKYFIRE_API_URL}/api/v1/tokens/charge",
+                headers={"Content-Type": "application/json", "skyfire-api-key": SKYFIRE_API_KEY},
+                json={"token": token, "chargeAmount": amount},
+            )
+    except Exception as exc:
+        return None, JSONResponse({"error": "skyfire_charge_unreachable", "detail": type(exc).__name__}, status_code=502)
+    if response.status_code != 200:
+        return None, JSONResponse({"error": "skyfire_charge_failed", "status": response.status_code, "detail": response.text[:500]}, status_code=402)
+    try:
+        return response.json(), None
+    except Exception:
+        return {"amountCharged": amount}, None
+
+
+async def skyfire_paid_call(request: Request, call_next, token: str, amount: str):
+    _, error = await skyfire_verify_token(token)
+    if error is not None:
+        return error
+    response = await call_next(request)
+    body = b""
+    async for chunk in response.body_iterator:
+        body += chunk
+    if response.status_code >= 400:
+        return Response(content=body, status_code=response.status_code, headers=dict(response.headers), media_type=response.media_type)
+    charge, charge_error = await skyfire_charge_token(token, amount)
+    if charge_error is not None:
+        return charge_error
+    headers = dict(response.headers)
+    headers["x-skyfire-amount-charged"] = str(charge.get("amountCharged", amount))
+    if charge.get("remainingBalance") is not None:
+        headers["x-skyfire-remaining-balance"] = str(charge.get("remainingBalance"))
+    return Response(content=body, status_code=response.status_code, headers=headers, media_type=response.media_type)
+
 
 @app.middleware("http")
 async def payment_gate(request: Request, call_next):
     if os.getenv("X402_DISABLE_PAYWALL") == "true":
         return await call_next(request)
+    skyfire_token = request.headers.get("kyapay-token") or request.headers.get("skyfire-pay-id")
+    skyfire_amount = skyfire_price_for(request)
+    if skyfire_token and skyfire_amount:
+        return await skyfire_paid_call(request, call_next, skyfire_token, skyfire_amount)
     return await x402_middleware(request, call_next)
 
 
