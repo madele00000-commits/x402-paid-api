@@ -14,6 +14,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 from fastapi import FastAPI, Query, Request
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from x402 import x402ResourceServer
 from x402.http import HTTPFacilitatorClient
@@ -1007,3 +1008,27 @@ async def intel_agent_markets():
             "Skip lanes with open mergeable duplicate PRs unless explicitly differentiated and invited.",
         ],
     }
+
+
+def custom_openapi() -> dict[str, Any]:
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    schema["info"]["contact"] = {"email": "madele00000@gmail.com"}
+    schema["info"]["description"] = "Security scanning, wallet/contract intelligence, web extraction, and agent-market research APIs paid per call with x402 on Base."
+    for route, config in routes.items():
+        method, path = route.split(" ", 1)
+        operation = schema.get("paths", {}).get(path, {}).get(method.lower())
+        if operation:
+            operation["summary"] = config.get("serviceName", path)
+            operation["description"] = config.get("description", "")
+            operation["tags"] = config.get("tags", [])
+    for path in ["/", "/health", "/.well-known/x402", "/openapi.json", "/scan/headers/free"]:
+        for operation in schema.get("paths", {}).get(path, {}).values():
+            if isinstance(operation, dict):
+                operation["security"] = []
+    app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = custom_openapi
