@@ -38,6 +38,8 @@ GITHUB_PRICE = os.getenv("GITHUB_PRICE", "$0.15")
 CODE_REVIEW_PRICE = os.getenv("CODE_REVIEW_PRICE", "$0.20")
 SUMMARIZE_PRICE = os.getenv("SUMMARIZE_PRICE", "$0.15")
 WEBPAGE_PRICE = os.getenv("WEBPAGE_PRICE", "$0.10")
+WALLET_PRICE = os.getenv("WALLET_PRICE", "$0.25")
+DEEP_CONTRACT_PRICE = os.getenv("DEEP_CONTRACT_PRICE", "$0.50")
 
 app = FastAPI(title="Qodnai x402 Security Intelligence API", version="0.1.0")
 
@@ -68,6 +70,19 @@ routes = {
     },
 
 
+
+    "GET /intel/wallet-risk": {
+        "accepts":{"scheme":"exact","price":WALLET_PRICE,"network":NETWORK,"payTo":PAY_TO},
+        "description":"Base wallet intelligence and transparent heuristic risk scoring using public RPC plus Blockscout account/token/transaction metadata",
+        "mimeType":"application/json","serviceName":"Qodnai Wallet Risk Intelligence","tags":["wallet","base","risk","intelligence","security"],
+        "extensions":declare_discovery_extension(input={"address":"0xec44d1e3ab0c776d6b2a310eab29bf5e1bcbbbe9"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"address":"0x...","risk_score":20,"wallet_profile":{},"signals":[]})),
+    },
+    "GET /scan/contract/deep": {
+        "accepts":{"scheme":"exact","price":DEEP_CONTRACT_PRICE,"network":NETWORK,"payTo":PAY_TO},
+        "description":"Premium Base contract intelligence: bytecode behavior, proxy indicators, verification/source metadata, creator/transaction context where publicly indexed",
+        "mimeType":"application/json","serviceName":"Qodnai Deep Contract Intelligence","tags":["smart-contract","base","security","intelligence"],
+        "extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"address":"0x...","bytecode":{},"index_metadata":{},"risk_score":10})),
+    },
     "GET /intel/crypto": {
         "accepts": {"scheme": "exact", "price": CRYPTO_PRICE, "network": NETWORK, "payTo": PAY_TO},
         "description": "Crypto market snapshot with spot prices, 24h change, market cap and source timestamp using public CoinGecko data",
@@ -90,13 +105,13 @@ routes = {
         "accepts": {"scheme": "exact", "price": SUMMARIZE_PRICE, "network": NETWORK, "payTo": PAY_TO},
         "description": "Deterministic extractive text summarization and readability statistics; supports Arabic and English sentence segmentation",
         "mimeType": "application/json", "serviceName": "Qodnai Extractive Summarizer", "tags": ["text", "summarization", "arabic", "english"],
-        "extensions": declare_discovery_extension(input={"text":"Your text here. It has multiple sentences. This is the second one.","sentences":2}, input_schema={"type":"object","properties":{"text":{"type":"string"},"sentences":{"type":"integer"}},"required":["text"]}, output=OutputConfig(example={"summary":"...","compression_ratio":0.2})),
+        "extensions": declare_discovery_extension(input={"text":"Your text here. It has multiple sentences. This is the second one.","sentences":2}, input_schema={"type":"object","properties":{"text":{"type":"string"},"sentences":{"type":"integer"}},"required":["text"]}, body_type="json", output=OutputConfig(example={"summary":"...","compression_ratio":0.2})),
     },
     "POST /code/review-lite": {
         "accepts": {"scheme": "exact", "price": CODE_REVIEW_PRICE, "network": NETWORK, "payTo": PAY_TO},
         "description": "Deterministic lightweight source-code security review for common secrets, dangerous execution, injection, weak crypto, and unsafe deserialization patterns",
         "mimeType": "application/json", "serviceName": "Qodnai Code Review Lite", "tags": ["code-review", "security", "static-analysis"],
-        "extensions": declare_discovery_extension(input={"language":"python","code":"print('hello')"}, input_schema={"type":"object","properties":{"language":{"type":"string"},"code":{"type":"string"}},"required":["code"]}, output=OutputConfig(example={"risk_score":0,"findings":[]})),
+        "extensions": declare_discovery_extension(input={"language":"python","code":"print('hello')"}, input_schema={"type":"object","properties":{"language":{"type":"string"},"code":{"type":"string"}},"required":["code"]}, body_type="json", output=OutputConfig(example={"risk_score":0,"findings":[]})),
     },
     "GET /scan/domain": {
         "accepts": {"scheme": "exact", "price": DOMAIN_PRICE, "network": NETWORK, "payTo": PAY_TO},
@@ -189,6 +204,8 @@ async def root() -> dict[str, Any]:
             "/scan/url-reputation": {"price": REPUTATION_PRICE, "query": "url=https://example.com"},
             "/scan/contract": {"price": CONTRACT_PRICE, "query": "address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},
             "/scan/headers/free": {"price": "free shallow discovery scan", "query": "url=https://example.com"},
+            "/intel/wallet-risk": {"price": WALLET_PRICE, "query": "address=0x..."},
+            "/scan/contract/deep": {"price": DEEP_CONTRACT_PRICE, "query": "address=0x..."},
             "/intel/crypto": {"price": CRYPTO_PRICE, "query": "ids=bitcoin,ethereum&vs=usd"},
             "/intel/github-repo": {"price": GITHUB_PRICE, "query": "repo=vercel/next.js"},
             "/intel/webpage": {"price": WEBPAGE_PRICE, "query": "url=https://example.com"},
@@ -480,6 +497,57 @@ async def shallow_scan(target: str) -> dict[str, Any]:
         return {"target": target, "error": main["error"]}
     rows, score = header_analysis(main.get("headers", {}))
     return {"target": target, "final_url": main.get("url"), "status": main.get("status"), "score": score, "security_headers": rows, "note": "free shallow scan; paid scan adds TLS, cookies, fingerprinting, and exposed-file checks"}
+
+
+def valid_evm(a): return isinstance(a,str) and len(a)==42 and a.startswith('0x') and all(c in '0123456789abcdefABCDEF' for c in a[2:])
+
+async def blockscout(path):
+ async with httpx.AsyncClient(timeout=10,headers={'User-Agent':'QodnaiIntel/0.1'}) as c:
+  r=await c.get('https://base.blockscout.com'+path)
+  return r.status_code,(r.json() if r.headers.get('content-type','').startswith('application/json') else {})
+
+@app.get('/intel/wallet-risk')
+async def wallet_risk(address:str=Query(...,min_length=42,max_length=42)):
+ if not valid_evm(address): return JSONResponse({'error':'invalid EVM address'},status_code=400)
+ payload={'jsonrpc':'2.0','id':1,'method':'eth_getTransactionCount','params':[address,'latest']}
+ balp={'jsonrpc':'2.0','id':2,'method':'eth_getBalance','params':[address,'latest']}
+ async with httpx.AsyncClient(timeout=10) as c:
+  nrr,br=await asyncio.gather(c.post('https://mainnet.base.org',json=payload),c.post('https://mainnet.base.org',json=balp))
+ nonce=int(nrr.json().get('result','0x0'),16) if nrr.status_code==200 else None
+ balance=int(br.json().get('result','0x0'),16)/1e18 if br.status_code==200 else None
+ st,meta=await blockscout('/api/v2/addresses/'+address)
+ st2,tokens=await blockscout('/api/v2/addresses/'+address+'/token-balances')
+ signals=[]; score=0
+ def sig(k,sev,detail,pts): signals.append({'kind':k,'severity':sev,'detail':detail}); return pts
+ if nonce==0: score+=sig('no_outgoing_transactions','medium','account has never sent a transaction; identity/age cannot be established',20)
+ elif nonce is not None and nonce<5: score+=sig('very_low_activity','low',f'only {nonce} outgoing transactions',8)
+ if balance==0: score+=sig('zero_native_balance','low','zero ETH balance on Base',5)
+ if st==200:
+  if meta.get('is_contract'): score+=sig('contract_not_wallet','medium','address is a contract, not an externally owned wallet',15)
+  if meta.get('is_verified'): score-=5
+ else: score+=sig('indexer_unavailable','low','public indexer metadata unavailable',5)
+ token_count=len(tokens) if st2==200 and isinstance(tokens,list) else (len(tokens.get('items',[])) if st2==200 else 0)
+ score=max(0,min(100,score))
+ verdict='low_visible_risk' if score<20 else 'review_carefully' if score<50 else 'high_visible_risk'
+ return {'address':address,'network':'base-mainnet','risk_score':score,'verdict':verdict,'wallet_profile':{'nonce':nonce,'native_balance_eth':balance,'is_contract':meta.get('is_contract') if st==200 else None,'is_verified_contract':meta.get('is_verified') if st==200 else None,'token_balance_count':token_count,'ens_name':meta.get('ens_domain_name') if st==200 else None},'signals':signals,'sources':['Base public RPC eth_getTransactionCount/eth_getBalance','Base Blockscout public API'],'methodology_note':'transparent heuristic wallet intelligence, not identity attribution, sanctions screening, or proof of maliciousness','retrieved_at':datetime.now(timezone.utc).isoformat()}
+
+@app.get('/scan/contract/deep')
+async def contract_deep(address:str=Query(...,min_length=42,max_length=42)):
+ if not valid_evm(address): return JSONResponse({'error':'invalid EVM address'},status_code=400)
+ payload={'jsonrpc':'2.0','id':1,'method':'eth_getCode','params':[address,'latest']}
+ async with httpx.AsyncClient(timeout=10) as c:
+  rr=await c.post('https://mainnet.base.org',json=payload)
+ code=rr.json().get('result','0x') if rr.status_code==200 else '0x'
+ base=bytecode_report(code)
+ st,meta=await blockscout('/api/v2/smart-contracts/'+address)
+ signals=[]; score=0
+ if not (code and code != '0x'): signals.append({'kind':'not_contract','severity':'high','detail':'no bytecode at address'}); score+=50
+ if base['proxy_patterns']: signals.append({'kind':'proxy_pattern','severity':'medium','detail':'proxy behavior requires separate implementation review'}); score+=15
+ if base['opcode_indicators'].get('delegatecall_opcode_present'): signals.append({'kind':'delegatecall','severity':'medium','detail':'delegatecall opcode present after PUSH-aware decoding'}); score+=15
+ if base['opcode_indicators'].get('selfdestruct_opcode_present'): signals.append({'kind':'selfdestruct','severity':'medium','detail':'selfdestruct opcode present; reachability not proven'}); score+=10
+ if st==200 and not meta.get('is_verified'): signals.append({'kind':'unverified_source','severity':'medium','detail':'source not verified in public indexer'}); score+=15
+ if st==200 and meta.get('is_verified'): score=max(0,score-10)
+ return {'address':address,'network':'base-mainnet','risk_score':min(100,score),'bytecode':base,'index_metadata':{'status':st,'is_verified':meta.get('is_verified') if st==200 else None,'name':meta.get('name') if st==200 else None,'compiler_version':meta.get('compiler_version') if st==200 else None,'optimization_enabled':meta.get('optimization_enabled') if st==200 else None,'verified_at':meta.get('verified_at') if st==200 else None,'creator_address':(meta.get('creator_address_hash') or meta.get('creator_address')) if st==200 else None},'signals':signals,'sources':['Base public RPC eth_getCode','Base Blockscout smart-contract API'],'methodology_note':'bytecode/indexer intelligence only; not a source audit or exploit guarantee','retrieved_at':datetime.now(timezone.utc).isoformat()}
 
 
 @app.get("/intel/crypto")
