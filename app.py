@@ -52,11 +52,13 @@ routes = {
     },
 }
 
-x402_middleware = payment_middleware(routes, resource_server, sync_facilitator_on_start=False)
+x402_middleware = payment_middleware(routes, resource_server, sync_facilitator_on_start=True)
 
 
 @app.middleware("http")
 async def payment_gate(request: Request, call_next):
+    if os.getenv("X402_DISABLE_PAYWALL") == "true":
+        return await call_next(request)
     return await x402_middleware(request, call_next)
 
 
@@ -113,12 +115,23 @@ def validate_target(raw_url: str) -> tuple[str | None, str | None]:
     return parsed.geturl(), None
 
 
+async def read_capped(resp: httpx.Response, limit: int = 4096) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in resp.aiter_bytes():
+        chunks.append(chunk)
+        total += len(chunk)
+        if total >= limit:
+            break
+    return b"".join(chunks)[:limit]
+
+
 async def fetch_limited(client: httpx.AsyncClient, url: str) -> dict[str, Any]:
     try:
         async with client.stream("GET", url) as resp:
-            body = await resp.aread()
+            body = await read_capped(resp)
             return {
-                "url": url,
+                "url": str(resp.url),
                 "status": resp.status_code,
                 "headers": dict(resp.headers),
                 "body_prefix": body[:2048],
@@ -238,7 +251,7 @@ async def exposed_file_checks(client: httpx.AsyncClient, base_url: str) -> list[
         row: dict[str, Any] = {"path": path, "kind": label, "checked_url": url, "exposed": False}
         try:
             async with client.stream("GET", url) as resp:
-                data = await resp.aread()
+                data = await read_capped(resp)
                 prefix = data[:1024]
                 row.update({"status": resp.status_code, "content_type": resp.headers.get("content-type"), "bytes_observed": len(data)})
                 text = prefix.decode("utf-8", errors="ignore").lower()
