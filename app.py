@@ -1143,7 +1143,15 @@ def custom_openapi() -> dict[str, Any]:
         return app.openapi_schema
     schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
     schema["info"]["contact"] = {"email": "madele00000@gmail.com"}
-    schema["info"]["description"] = "Security scanning, wallet/contract intelligence, web extraction, and agent-market research APIs paid per call with x402 on Base."
+    schema["info"]["description"] = (
+        "Security scanning, wallet/contract intelligence, web extraction, and agent-market research APIs paid per call. "
+        "Payment is accepted either as x402 USDC on Base or as a Skyfire KYAPay token in the kyapay-token header. "
+        "Prices vary by endpoint and are shown in the x402 discovery metadata."
+    )
+    components = schema.setdefault("components", {})
+    security_schemes = components.setdefault("securitySchemes", {})
+    security_schemes["kyapay"] = {"type": "apiKey", "in": "header", "name": "kyapay-token", "description": "Skyfire pay or kya-pay JWT for this seller service"}
+    security_schemes["x402"] = {"type": "apiKey", "in": "header", "name": "x-payment", "description": "x402 payment payload for exact USDC-on-Base payment"}
     for route, config in routes.items():
         method, path = route.split(" ", 1)
         operation = schema.get("paths", {}).get(path, {}).get(method.lower())
@@ -1151,6 +1159,7 @@ def custom_openapi() -> dict[str, Any]:
             operation["summary"] = config.get("serviceName", path)
             operation["description"] = config.get("description", "")
             operation["tags"] = config.get("tags", [])
+            operation["security"] = [{"kyapay": []}, {"x402": []}]
     for path in ["/", "/health", "/.well-known/x402", "/openapi.json", "/scan/headers/free"]:
         for operation in schema.get("paths", {}).get(path, {}).values():
             if isinstance(operation, dict):
