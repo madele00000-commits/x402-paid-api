@@ -45,6 +45,8 @@ Current production catalog:
 | `GET /scan/domain` | $0.35 | Passive DNS, redirect, TLS, metadata-file, and infrastructure recon |
 | `GET /scan/contract` | $0.35 | Base EVM bytecode existence/proxy/opcode sanity check |
 | `GET /intel/dead-platforms` | $0.10 | Machine-readable dead/cancelled/high-risk agent-platform feed |
+| `GET /intel/wallet-risk` | $0.25 | Base wallet intelligence and transparent heuristic risk scoring |
+| `GET /scan/contract/deep` | $0.50 | Premium Base contract bytecode/indexer intelligence |
 | `GET /intel/crypto` | $0.05 | CoinGecko crypto market snapshot with transparent public-source labeling |
 | `GET /intel/github-repo` | $0.15 | GitHub repository health/maintenance report |
 | `GET /intel/webpage` | $0.10 | Structured public webpage metadata/text snapshot |
