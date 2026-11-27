@@ -109,3 +109,5 @@ All used network `eip155:8453`, official Base USDC `0x833589fCD6eDb6E08f4c7C32D4
 ## Commodity and scraping/search batch validation — 2026-11-27
 
 Validated locally with paywall disabled: `/time`, `/uuid`, `/random`, `/crypto/price`, `/webpage/markdown`, `/web/search`, `/web/extract` returned HTTP 200. `/weather` returned HTTP 200 through the transparent wttr.in fallback because Open-Meteo was rate-limited/unreachable from the validation environment. `/web/search` returned real parsed x402 documentation results. The production catalog exposes 22 functional endpoints total: 21 x402-paid plus 1 free shallow discovery scan.
+
+Production commodity/scraping validation — 2026-11-27: all eight new paid endpoints returned HTTP 402 on Base mainnet through the CDP facilitator with the canonical Base USDC asset: `/time`, `/uuid`, `/random`, `/weather`, `/crypto/price`, `/webpage/markdown`, `/web/search`, `/web/extract`. `/health` reported `network=eip155:8453` and `facilitator=https://api.cdp.coinbase.com/platform/v2/x402`. Final catalog count: 22 functional endpoints total — 21 x402-paid plus 1 free shallow discovery scan.
