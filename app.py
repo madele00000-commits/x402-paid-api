@@ -21,7 +21,7 @@ from x402.mechanisms.evm.exact.server import ExactEvmScheme
 from x402.extensions.bazaar import declare_discovery_extension
 from x402.extensions.bazaar.resource_service import OutputConfig
 
-PAY_TO = os.getenv("PAY_TO", "0xec44d1e3ab0c776d6b2a310eab29bf5e1bcbbbe9")
+PAY_TO = os.getenv("PAY_TO", "0xec44d1E3ab0c776d6B2a310eAB29Bf5e1BCbbBE9")
 HAS_CDP_KEYS = bool(os.getenv("CDP_API_KEY_ID") and os.getenv("CDP_API_KEY_SECRET"))
 NETWORK = os.getenv("X402_NETWORK", "eip155:8453" if HAS_CDP_KEYS else "eip155:84532")
 FACILITATOR_URL = os.getenv(
@@ -88,7 +88,7 @@ routes = {
         "accepts":{"scheme":"exact","price":WALLET_PRICE,"network":NETWORK,"payTo":PAY_TO},
         "description":"Base wallet intelligence and transparent heuristic risk scoring using public RPC plus Blockscout account/token/transaction metadata",
         "mimeType":"application/json","serviceName":"Qodnai Wallet Risk Intelligence","tags":["wallet","base","risk","intelligence","security"],
-        "extensions":declare_discovery_extension(input={"address":"0xec44d1e3ab0c776d6b2a310eab29bf5e1bcbbbe9"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"address":"0x...","risk_score":20,"wallet_profile":{},"signals":[]})),
+        "extensions":declare_discovery_extension(input={"address":"0xec44d1E3ab0c776d6B2a310eAB29Bf5e1BCbbBE9"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"address":"0x...","risk_score":20,"wallet_profile":{},"signals":[]})),
     },
     "GET /scan/contract/deep": {
         "accepts":{"scheme":"exact","price":DEEP_CONTRACT_PRICE,"network":NETWORK,"payTo":PAY_TO},
