@@ -1,4 +1,5 @@
 fastapi
 uvicorn[standard]
 httpx
-x402[fastapi,evm]
+x402[fastapi,evm,extensions]
+cdp-sdk

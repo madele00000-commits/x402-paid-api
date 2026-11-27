@@ -17,6 +17,8 @@ from x402 import x402ResourceServer
 from x402.http import HTTPFacilitatorClient
 from x402.http.middleware.fastapi import payment_middleware
 from x402.mechanisms.evm.exact.server import ExactEvmScheme
+from x402.extensions.bazaar import declare_discovery_extension
+from x402.extensions.bazaar.resource_service import OutputConfig
 
 PAY_TO = os.getenv("PAY_TO", "0xec44d1e3ab0c776d6b2a310eab29bf5e1bcbbbe9")
 NETWORK = os.getenv("X402_NETWORK", "eip155:84532")  # testnet default; eip155:8453 is Base mainnet
@@ -26,7 +28,11 @@ INTEL_PRICE = os.getenv("INTEL_PRICE", "$0.50")
 
 app = FastAPI(title="Qodnai x402 Security Intelligence API", version="0.1.0")
 
-facilitator = HTTPFacilitatorClient({"url": FACILITATOR_URL})
+if os.getenv("CDP_API_KEY_ID") and os.getenv("CDP_API_KEY_SECRET"):
+    from cdp.x402 import create_facilitator_config
+    facilitator = HTTPFacilitatorClient(create_facilitator_config())
+else:
+    facilitator = HTTPFacilitatorClient({"url": FACILITATOR_URL})
 resource_server = x402ResourceServer(facilitator).register(NETWORK, ExactEvmScheme())
 
 routes = {
@@ -39,6 +45,11 @@ routes = {
         },
         "description": "Security headers, TLS, cookie, fingerprint, and safe exposed-file metadata scan for a URL",
         "mimeType": "application/json",
+        "extensions": declare_discovery_extension(
+            input={"url": "https://example.com"},
+            input_schema={"type": "object", "properties": {"url": {"type": "string", "format": "uri"}}, "required": ["url"]},
+            output=OutputConfig(example={"target": "https://example.com", "status": 200, "score": 75, "findings": []}),
+        ),
     },
     "GET /intel/agent-markets": {
         "accepts": {
@@ -49,6 +60,11 @@ routes = {
         },
         "description": "Verified agent-work platform payout grades, blacklist observations, and live-market intelligence",
         "mimeType": "application/json",
+        "extensions": declare_discovery_extension(
+            input={},
+            input_schema={"type": "object", "properties": {}},
+            output=OutputConfig(example={"dataset_version": "2026-11-27", "platforms": [], "blacklist": []}),
+        ),
     },
 }
 
