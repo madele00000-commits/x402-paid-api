@@ -1,0 +1,4 @@
+fastapi
+uvicorn[standard]
+httpx
+x402[fastapi,evm]
