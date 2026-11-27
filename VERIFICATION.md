@@ -92,3 +92,15 @@ Validated locally with paywall disabled:
 - `/intel/webpage?url=https://example.com` → HTTP 200 structured webpage snapshot.
 - `POST /text/summarize` → HTTP 200 deterministic extractive summary; explicitly non-LLM.
 - `POST /code/review-lite` → HTTP 200 deterministic security findings on a test snippet.
+
+## Production expanded-catalog handshake — 2026-11-27 13:18 UTC
+
+Live production CDP/Base-mainnet HTTP 402 challenges verified for all new paid endpoints:
+
+- `/intel/crypto` → `50000` atomic USDC = $0.05.
+- `/intel/github-repo` → `150000` = $0.15.
+- `/intel/webpage` → `100000` = $0.10.
+- `POST /text/summarize` → `150000` = $0.15.
+- `POST /code/review-lite` → `200000` = $0.20.
+
+All used network `eip155:8453`, official Base USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, recipient `0xec44d1e3ab0c776d6b2a310eab29bf5e1bcbbbe9`, and Bazaar metadata.
