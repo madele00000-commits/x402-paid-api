@@ -29,6 +29,10 @@ FACILITATOR_URL = os.getenv(
 )
 SCAN_PRICE = os.getenv("SCAN_PRICE", "$0.25")
 INTEL_PRICE = os.getenv("INTEL_PRICE", "$0.50")
+DOMAIN_PRICE = os.getenv("DOMAIN_PRICE", "$0.35")
+REPUTATION_PRICE = os.getenv("REPUTATION_PRICE", "$0.20")
+CONTRACT_PRICE = os.getenv("CONTRACT_PRICE", "$0.35")
+BLACKLIST_PRICE = os.getenv("BLACKLIST_PRICE", "$0.10")
 
 app = FastAPI(title="Qodnai x402 Security Intelligence API", version="0.1.0")
 
@@ -55,6 +59,55 @@ routes = {
             input={"url": "https://example.com"},
             input_schema={"type": "object", "properties": {"url": {"type": "string", "format": "uri"}}, "required": ["url"]},
             output=OutputConfig(example={"target": "https://example.com", "status": 200, "score": 75, "findings": []}),
+        ),
+    },
+
+    "GET /scan/domain": {
+        "accepts": {"scheme": "exact", "price": DOMAIN_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Passive domain infrastructure recon: DNS records, redirects, TLS, HTTP fingerprints, robots and security contact metadata",
+        "mimeType": "application/json",
+        "serviceName": "Qodnai Domain Recon",
+        "tags": ["recon", "dns", "infrastructure", "security"],
+        "extensions": declare_discovery_extension(
+            input={"url": "https://example.com"},
+            input_schema={"type": "object", "properties": {"url": {"type": "string", "format": "uri"}}, "required": ["url"]},
+            output=OutputConfig(example={"domain": "example.com", "dns": {}, "redirects": [], "risk_notes": []}),
+        ),
+    },
+    "GET /scan/url-reputation": {
+        "accepts": {"scheme": "exact", "price": REPUTATION_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Heuristic URL reputation and typosquat risk analysis using transparent lexical, DNS, redirect, and TLS signals",
+        "mimeType": "application/json",
+        "serviceName": "Qodnai URL Reputation",
+        "tags": ["phishing", "typosquat", "url", "reputation"],
+        "extensions": declare_discovery_extension(
+            input={"url": "https://example.com"},
+            input_schema={"type": "object", "properties": {"url": {"type": "string", "format": "uri"}}, "required": ["url"]},
+            output=OutputConfig(example={"url": "https://example.com", "risk_score": 10, "signals": []}),
+        ),
+    },
+    "GET /scan/contract": {
+        "accepts": {"scheme": "exact", "price": CONTRACT_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "EVM smart-contract bytecode sanity check on Base: contract existence, size, proxy patterns, and sensitive opcode presence",
+        "mimeType": "application/json",
+        "serviceName": "Qodnai Contract Sanity Check",
+        "tags": ["smart-contract", "base", "evm", "security"],
+        "extensions": declare_discovery_extension(
+            input={"address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},
+            input_schema={"type": "object", "properties": {"address": {"type": "string"}}, "required": ["address"]},
+            output=OutputConfig(example={"address": "0x...", "is_contract": True, "risk_notes": []}),
+        ),
+    },
+    "GET /intel/dead-platforms": {
+        "accepts": {"scheme": "exact", "price": BLACKLIST_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Machine-readable blacklist of dead, cancelled, unreachable, or high-nonpayment-risk agent-work platforms and bounty lanes",
+        "mimeType": "application/json",
+        "serviceName": "Qodnai Dead Platform Feed",
+        "tags": ["agent-market", "blacklist", "payments", "risk"],
+        "extensions": declare_discovery_extension(
+            input={},
+            input_schema={"type": "object", "properties": {}},
+            output=OutputConfig(example={"dataset_version": "2026-11-27", "entries": []}),
         ),
     },
     "GET /intel/agent-markets": {
@@ -96,7 +149,12 @@ async def root() -> dict[str, Any]:
         "payTo": PAY_TO,
         "endpoints": {
             "/scan/headers": {"price": SCAN_PRICE, "query": "url=https://example.com"},
+            "/scan/domain": {"price": DOMAIN_PRICE, "query": "url=https://example.com"},
+            "/scan/url-reputation": {"price": REPUTATION_PRICE, "query": "url=https://example.com"},
+            "/scan/contract": {"price": CONTRACT_PRICE, "query": "address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},
+            "/scan/headers/free": {"price": "free shallow discovery scan", "query": "url=https://example.com"},
             "/intel/agent-markets": {"price": INTEL_PRICE},
+            "/intel/dead-platforms": {"price": BLACKLIST_PRICE},
         },
     }
 
@@ -333,6 +391,196 @@ async def scan_headers(url: str = Query(..., min_length=4, max_length=2048)):
         "scan_time_ms": int((time.time() - started) * 1000),
     }
     return result
+
+
+def dns_records(hostname: str) -> dict[str, Any]:
+    out: dict[str, Any] = {"a": [], "aaaa": [], "mx": [], "ns": [], "txt_count": 0, "txt_preview": []}
+    try:
+        import dns.resolver
+        for rtype, key in [("A", "a"), ("AAAA", "aaaa"), ("MX", "mx"), ("NS", "ns"), ("TXT", "txt_preview")]:
+            try:
+                answers = dns.resolver.resolve(hostname, rtype, lifetime=5)
+                vals = [str(x).rstrip(".") for x in answers[:20]]
+                if rtype == "TXT":
+                    out["txt_count"] = len(list(answers))
+                    vals = [v[:160] for v in vals[:5]]
+                out[key] = vals
+            except Exception:
+                pass
+    except Exception as exc:
+        out["resolver_error"] = type(exc).__name__
+    return out
+
+
+async def redirect_chain(client: httpx.AsyncClient, target: str, max_hops: int = 5) -> tuple[list[dict[str, Any]], httpx.Response | None]:
+    chain: list[dict[str, Any]] = []
+    url = target
+    final = None
+    for _ in range(max_hops):
+        try:
+            resp = await client.get(url, follow_redirects=False)
+        except Exception as exc:
+            chain.append({"url": url, "error": type(exc).__name__ + ": " + str(exc)[:120]})
+            return chain, None
+        chain.append({"url": url, "status": resp.status_code, "location": resp.headers.get("location")})
+        if resp.is_redirect and resp.headers.get("location"):
+            url = urljoin(url, resp.headers["location"])
+            continue
+        final = resp
+        break
+    return chain, final
+
+
+async def shallow_scan(target: str) -> dict[str, Any]:
+    timeout = httpx.Timeout(8.0, connect=4.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers={"User-Agent": "QodnaiSecurityScanner/0.2"}) as client:
+        main = await fetch_limited(client, target)
+    if "error" in main:
+        return {"target": target, "error": main["error"]}
+    rows, score = header_analysis(main.get("headers", {}))
+    return {"target": target, "final_url": main.get("url"), "status": main.get("status"), "score": score, "security_headers": rows, "note": "free shallow scan; paid scan adds TLS, cookies, fingerprinting, and exposed-file checks"}
+
+
+@app.get("/scan/headers/free")
+async def scan_headers_free(url: str = Query(..., min_length=4, max_length=2048)):
+    target, error = validate_target(url)
+    if error or not target:
+        return JSONResponse({"error": error or "invalid target"}, status_code=400)
+    return await shallow_scan(target)
+
+
+@app.get("/scan/domain")
+async def scan_domain(url: str = Query(..., min_length=4, max_length=2048)):
+    target, error = validate_target(url)
+    if error or not target:
+        return JSONResponse({"error": error or "invalid target"}, status_code=400)
+    parsed = urlparse(target)
+    host = parsed.hostname or ""
+    started = time.time()
+    timeout = httpx.Timeout(10.0, connect=5.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, headers={"User-Agent": "QodnaiDomainRecon/0.1"}) as client:
+        chain, final = await redirect_chain(client, target)
+        extra_paths = {}
+        base = f"{parsed.scheme}://{host}"
+        for path in ["/robots.txt", "/.well-known/security.txt"]:
+            try:
+                r = await client.get(urljoin(base, path), follow_redirects=True)
+                body = (await r.aread())[:2048]
+                extra_paths[path] = {"status": r.status_code, "present": r.status_code == 200 and bool(body), "content_type": r.headers.get("content-type"), "preview": body[:300].decode("utf-8", errors="ignore")}
+            except Exception as exc:
+                extra_paths[path] = {"error": type(exc).__name__ + ": " + str(exc)[:100]}
+    dns = await asyncio.to_thread(dns_records, host)
+    tls = await asyncio.to_thread(tls_metadata, target)
+    headers = dict(final.headers) if final is not None else {}
+    rows, score = header_analysis(headers) if headers else ([], 0)
+    risk_notes = []
+    if not any(x.get("present") for x in extra_paths.values() if isinstance(x, dict)):
+        risk_notes.append("no robots.txt or security.txt contact metadata observed")
+    if parsed.scheme == "http":
+        risk_notes.append("plaintext HTTP target")
+    if tls.get("error"):
+        risk_notes.append("TLS metadata unavailable or invalid")
+    return {"target": target, "domain": host, "dns": dns, "redirect_chain": chain, "final_headers_score": score, "security_headers": rows, "tls": tls, "metadata_files": extra_paths, "fingerprint": fingerprint(headers, b""), "risk_notes": risk_notes, "methodology_notes": ["Passive DNS/HTTP/TLS reconnaissance only", "No crawling, brute force, port scanning, exploitation, or third-party reputation database"], "scan_time_ms": int((time.time() - started) * 1000)}
+
+
+def lexical_url_signals(parsed) -> list[dict[str, Any]]:
+    host = (parsed.hostname or "").lower()
+    labels = host.split(".")
+    signals = []
+    def add(kind, severity, detail):
+        signals.append({"kind": kind, "severity": severity, "detail": detail})
+    if "xn--" in host: add("punycode", "medium", "internationalized/punycode hostname can be used for homoglyph phishing")
+    if any(ord(c) > 127 for c in host): add("non_ascii", "medium", "non-ASCII hostname characters present")
+    if len(host) > 45: add("long_hostname", "low", "unusually long hostname")
+    if len(labels) > 4: add("many_subdomains", "low", "deep subdomain chain can obscure the registrable domain")
+    suspicious = ["login", "verify", "wallet", "secure", "support", "account", "update", "bonus", "airdrop"]
+    hits = [w for w in suspicious if w in host]
+    if hits: add("high_value_keywords", "low", "hostname contains phishing-sensitive terms: " + ", ".join(hits[:5]))
+    if sum(c.isdigit() for c in host) >= 4: add("many_digits", "low", "hostname contains many digits")
+    if host.count("-") >= 3: add("many_hyphens", "low", "hostname contains many hyphens")
+    if parsed.username or parsed.password: add("embedded_credentials", "high", "URL embeds credentials")
+    if parsed.scheme == "http": add("plaintext_http", "medium", "plaintext HTTP permits network manipulation")
+    return signals
+
+
+@app.get("/scan/url-reputation")
+async def scan_url_reputation(url: str = Query(..., min_length=4, max_length=2048)):
+    target, error = validate_target(url)
+    if error or not target:
+        return JSONResponse({"error": error or "invalid target"}, status_code=400)
+    parsed = urlparse(target)
+    started = time.time()
+    timeout = httpx.Timeout(8.0, connect=4.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, headers={"User-Agent": "QodnaiURLReputation/0.1"}) as client:
+        chain, final = await redirect_chain(client, target, max_hops=4)
+    signals = lexical_url_signals(parsed)
+    final_host = urlparse(chain[-1].get("location") or chain[-1].get("url", target)).hostname if chain else parsed.hostname
+    if final_host and parsed.hostname and final_host.lower() != parsed.hostname.lower():
+        signals.append({"kind": "cross_domain_redirect", "severity": "medium", "detail": f"redirect leaves original host {parsed.hostname} for {final_host}"})
+    if not chain or any("error" in x for x in chain):
+        signals.append({"kind": "fetch_failure", "severity": "low", "detail": "URL could not be fetched cleanly during validation"})
+    weights = {"low": 8, "medium": 22, "high": 45}
+    score = min(100, sum(weights.get(x["severity"], 5) for x in signals))
+    verdict = "low_visible_risk" if score < 20 else "review_carefully" if score < 55 else "high_visible_risk"
+    return {"url": target, "hostname": parsed.hostname, "risk_score": score, "verdict": verdict, "signals": signals, "redirect_chain": chain, "final_status": final.status_code if final is not None else None, "methodology_notes": ["Transparent heuristic assessment only; not a blocklist lookup or proof of maliciousness", "No user traffic, credentials, or private infrastructure is accessed"], "scan_time_ms": int((time.time() - started) * 1000)}
+
+
+def bytecode_report(code_hex: str) -> dict[str, Any]:
+    code = bytes.fromhex(code_hex[2:] if code_hex.startswith("0x") else code_hex)
+    hx = code.hex()
+    proxy = []
+    if len(code) in {45, 46} and "363d3d373d3d3d363d73" in hx: proxy.append("eip-1167-minimal-proxy-pattern")
+    if "360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc" in hx: proxy.append("eip-1967-implementation-slot-reference")
+    seen = set()
+    i = 0
+    while i < len(code):
+        op = code[i]
+        seen.add(op)
+        if 0x60 <= op <= 0x7F:
+            i += 1 + (op - 0x5F)
+        else:
+            i += 1
+    opcodes = {"selfdestruct_opcode_present": 0xFF in seen, "delegatecall_opcode_present": 0xF4 in seen, "create_opcode_present": 0xF0 in seen, "create2_opcode_present": 0xF5 in seen, "call_opcode_present": 0xF1 in seen}
+    notes = []
+    if proxy: notes.append("proxy-like bytecode pattern observed; implementation contract must be reviewed separately")
+    if opcodes["delegatecall_opcode_present"]: notes.append("delegatecall capability observed in raw bytecode; review authorization and implementation trust assumptions")
+    if opcodes["selfdestruct_opcode_present"]: notes.append("selfdestruct opcode observed after PUSH-data-aware decoding; opcode presence alone is not proof of reachability")
+    if not code: notes.append("no bytecode at address; externally owned account or empty contract")
+    return {"bytecode_size_bytes": len(code), "proxy_patterns": proxy, "opcode_indicators": opcodes, "risk_notes": notes}
+
+
+@app.get("/scan/contract")
+async def scan_contract(address: str = Query(..., min_length=42, max_length=42)):
+    a = address.strip()
+    if not a.startswith("0x") or len(a) != 42 or any(c not in "0123456789abcdefABCDEF" for c in a[2:]):
+        return JSONResponse({"error": "address must be a 42-character hex EVM address"}, status_code=400)
+    started = time.time()
+    payload = {"jsonrpc": "2.0", "id": 1, "method": "eth_getCode", "params": [a, "latest"]}
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.post("https://mainnet.base.org", json=payload)
+            data = r.json()
+    except Exception as exc:
+        return JSONResponse({"error": "Base RPC lookup failed", "detail": type(exc).__name__ + ": " + str(exc)[:160]}, status_code=502)
+    if "error" in data:
+        return JSONResponse({"error": "Base RPC error", "detail": data["error"]}, status_code=502)
+    code = data.get("result", "0x")
+    report = bytecode_report(code)
+    report.update({"address": a, "network": "base-mainnet", "is_contract": bool(code and code != "0x"), "methodology_notes": ["Bytecode-level sanity check only, not a source audit", "Opcode byte presence can include data bytes and does not prove exploitability", "Uses public Base RPC eth_getCode at latest block"], "scan_time_ms": int((time.time() - started) * 1000)})
+    return report
+
+
+DEAD_PLATFORM_ENTRIES = [
+    {"name": "BountyBook", "status": "dead_or_unreachable", "severity": "blacklist", "evidence_date": "2026-11-27", "evidence": "bountybook.ai/www/api DNS NXDOMAIN; stale inventory; heavy historical payout failure; tiny observed treasury", "recommended_action": "do not register or execute tasks"},
+    {"name": "Coolify old Algora bounties", "status": "cancelled", "severity": "blacklist", "evidence_date": "2026-11-27", "evidence": "maintainer publicly stated the Algora bounty program was stopped", "recommended_action": "do not implement old indexed bounties"},
+    {"name": "py-workedtask $10k anti-cheat bounty", "status": "unverifiable_or_inactive", "severity": "avoid", "evidence_date": "2026-11-27", "evidence": "Algora issue page 404 while repo showed bounty-spam/insider patterns and saturated unreviewed PR inventory", "recommended_action": "skip unless maintainer explicitly revalidates escrow"},
+    {"name": "saturated rust-grpc/EdgeChains/Onyx lanes", "status": "live_but_saturated", "severity": "negative_ev", "evidence_date": "2026-11-27", "evidence": "multiple open duplicate solution PRs and weak bounty-specific maintainer review", "recommended_action": "only fresh explicitly differentiated invitations"},
+]
+
+
+@app.get("/intel/dead-platforms")
+async def intel_dead_platforms():
+    return {"dataset_version": "2026-11-27", "entries": DEAD_PLATFORM_ENTRIES, "methodology": "Entries require direct platform/API evidence or explicit maintainer/funder statements; aggregator listings alone are never sufficient."}
 
 
 @app.get("/intel/agent-markets")

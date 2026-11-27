@@ -1,3 +1,6 @@
 .venv/
 __pycache__/
 *.pyc
+.vercel
+.cdp_api_key_id
+.cdp_api_key_secret

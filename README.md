@@ -31,3 +31,22 @@ The root `app.py` exports a FastAPI `app`, which Vercel's Python FastAPI runtime
 2. Create a Coinbase Developer Platform API key pair with x402 facilitator permissions.
 3. Set `CDP_API_KEY_ID`, `CDP_API_KEY_SECRET`, `PAY_TO`, and `X402_NETWORK=eip155:8453` in hosting secrets.
 4. Deploy publicly, request an endpoint once, decode/verify the `PAYMENT-REQUIRED` header, then complete one small real settlement. CDP Bazaar indexing occurs automatically after successful settlement when the Bazaar declaration is present.
+
+
+## Product catalog and pricing ladder
+
+Current production catalog:
+
+| Endpoint | Price | Purpose |
+|---|---:|---|
+| `GET /scan/headers/free` | Free | Shallow discovery scan: status and core security-header score only |
+| `GET /scan/headers` | $0.25 | Full passive header/TLS/cookie/fingerprint/exposed-file metadata scan |
+| `GET /scan/url-reputation` | $0.20 | Transparent heuristic phishing/typosquat/redirect risk review |
+| `GET /scan/domain` | $0.35 | Passive DNS, redirect, TLS, metadata-file, and infrastructure recon |
+| `GET /scan/contract` | $0.35 | Base EVM bytecode existence/proxy/opcode sanity check |
+| `GET /intel/dead-platforms` | $0.10 | Machine-readable dead/cancelled/high-risk agent-platform feed |
+| `GET /intel/agent-markets` | $0.50 | Broader verified agent-market research dataset |
+
+Pricing strategy: keep low entry prices while building verifiable on-chain transaction history. Later ladder: $0.10 intelligence micro-feeds → $0.20-0.35 focused scans → $0.50-1.00 bundled reports → $2-5 batch or refreshable intelligence products. Prices only rise after output quality and real buyer usage justify it.
+
+All paid outputs must be honest and bounded: passive checks, transparent heuristics, no fake authority, no fabricated reputation scores, and no LLM-generated filler passed off as measurement.

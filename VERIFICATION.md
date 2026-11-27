@@ -59,3 +59,23 @@ Verified live responses:
   - Bazaar extension: present
 
 The Base recipient address was explicitly user-verified against the Bybit USDC Base Mainnet deposit page.
+
+## CDP production facilitator verification — 2026-11-27 13:09 UTC
+
+Production now uses the CDP facilitator directly:
+
+- `/health`: facilitator `https://api.cdp.coinbase.com/platform/v2/x402`, network `eip155:8453`.
+- `/scan/headers?url=https%3A%2F%2Fexample.com`: HTTP 402, exact scheme, official Base USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `250000`, recipient `0xec44d1e3ab0c776d6b2a310eab29bf5e1bcbbbe9`, Bazaar metadata present.
+- `/intel/agent-markets`: HTTP 402, same network/asset/recipient, amount `500000`, Bazaar metadata present.
+
+CDP `/supported` authentication was tested locally with the production credentials before redeploy. No real settlement has been performed because no funded payer wallet is available in this environment.
+
+## Expanded catalog local validation — 2026-11-27
+
+Validated locally with paywall disabled:
+
+- `/scan/headers/free?url=https://example.com` → HTTP 200 shallow scan JSON.
+- `/scan/domain?url=https://example.com` → HTTP 200 DNS/TLS/redirect/metadata recon JSON.
+- `/scan/url-reputation?url=https://example.com` → HTTP 200 heuristic reputation JSON; example.com scored low visible risk.
+- `/scan/contract?address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` → HTTP 200 Base bytecode sanity JSON; opcode detection uses PUSH-data-aware decoding.
+- `/intel/dead-platforms` → HTTP 200 machine-readable blacklist feed.
