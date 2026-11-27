@@ -8,6 +8,7 @@ import socket
 import ssl
 import time
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -201,6 +202,41 @@ async def payment_gate(request: Request, call_next):
     if os.getenv("X402_DISABLE_PAYWALL") == "true":
         return await call_next(request)
     return await x402_middleware(request, call_next)
+
+
+def usdc_amount(price: str) -> str:
+    return str(int(Decimal(price.lstrip("$")) * Decimal(1_000_000)))
+
+
+@app.get("/.well-known/x402")
+async def well_known_x402(request: Request) -> dict[str, Any]:
+    base = str(request.base_url).rstrip("/")
+    asset = os.getenv(
+        "X402_USDC_ASSET",
+        "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" if NETWORK == "eip155:8453" else "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    )
+    resources = []
+    for route, config in routes.items():
+        method, path = route.split(" ", 1)
+        accepts = dict(config["accepts"])
+        resources.append({
+            "resource": base + path,
+            "method": method,
+            "description": config.get("description", ""),
+            "accepts": [{
+                "scheme": accepts.get("scheme", "exact"),
+                "network": accepts.get("network", NETWORK),
+                "amount": usdc_amount(accepts["price"]),
+                "asset": asset,
+                "payTo": accepts.get("payTo", PAY_TO),
+            }],
+        })
+    return {
+        "x402Version": 2,
+        "name": "Qodnai Security Intelligence API",
+        "description": "Security scanning, wallet/contract intelligence, web extraction, and agent-market research APIs paid per call with x402 on Base.",
+        "resources": resources,
+    }
 
 
 @app.get("/")
