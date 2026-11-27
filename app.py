@@ -237,9 +237,18 @@ async def skyfire_verify_token(token: str) -> tuple[dict[str, Any] | None, JSONR
         return None, JSONResponse({"error": "invalid_kyapay_token", "detail": type(exc).__name__}, status_code=401)
     if payload.get("iss") not in SKYFIRE_ISSUERS:
         return None, JSONResponse({"error": "wrong_token_issuer"}, status_code=403)
+    if payload.get("env") != "production":
+        return None, JSONResponse({"error": "wrong_token_environment"}, status_code=403)
     typ = str(header.get("typ") or "")
     if typ not in ("pay+jwt", "kya-pay+jwt"):
         return None, JSONResponse({"error": "payment_token_required", "detail": "Only pay or kya-pay tokens are accepted for paid endpoints"}, status_code=402)
+    if payload.get("cur") != "USD":
+        return None, JSONResponse({"error": "wrong_token_currency"}, status_code=403)
+    try:
+        if Decimal(str(payload.get("val", "0"))) <= 0 or Decimal(str(payload.get("amt", "0"))) <= 0:
+            return None, JSONResponse({"error": "empty_payment_token"}, status_code=402)
+    except Exception:
+        return None, JSONResponse({"error": "invalid_payment_amount_claims"}, status_code=401)
     if payload.get("aud") != SKYFIRE_AGENT_ID:
         return None, JSONResponse({"error": "wrong_seller_agent"}, status_code=403)
     if payload.get("ssi") not in SKYFIRE_SERVICE_IDS:
