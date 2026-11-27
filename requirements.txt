@@ -4,3 +4,4 @@ httpx
 x402[fastapi,evm,extensions]
 cdp-sdk
 dnspython
+beautifulsoup4

@@ -104,3 +104,8 @@ Live production CDP/Base-mainnet HTTP 402 challenges verified for all new paid e
 - `POST /code/review-lite` → `200000` = $0.20.
 
 All used network `eip155:8453`, official Base USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, recipient `0xec44d1e3ab0c776d6b2a310eab29bf5e1bcbbbe9`, and Bazaar metadata.
+
+
+## Commodity and scraping/search batch validation — 2026-11-27
+
+Validated locally with paywall disabled: `/time`, `/uuid`, `/random`, `/crypto/price`, `/webpage/markdown`, `/web/search`, `/web/extract` returned HTTP 200. `/weather` returned HTTP 200 through the transparent wttr.in fallback because Open-Meteo was rate-limited/unreachable from the validation environment. `/web/search` returned real parsed x402 documentation results. The production catalog exposes 22 functional endpoints total: 21 x402-paid plus 1 free shallow discovery scan.

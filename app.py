@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import re
 import os
 import socket
 import ssl
@@ -40,6 +41,9 @@ SUMMARIZE_PRICE = os.getenv("SUMMARIZE_PRICE", "$0.15")
 WEBPAGE_PRICE = os.getenv("WEBPAGE_PRICE", "$0.10")
 WALLET_PRICE = os.getenv("WALLET_PRICE", "$0.25")
 DEEP_CONTRACT_PRICE = os.getenv("DEEP_CONTRACT_PRICE", "$0.50")
+MICRO_PRICE = os.getenv("MICRO_PRICE", "$0.01")
+UUID_PRICE = os.getenv("UUID_PRICE", "$0.005")
+EXTRACT_PRICE = os.getenv("EXTRACT_PRICE", "$0.02")
 
 app = FastAPI(title="Qodnai x402 Security Intelligence API", version="0.1.0")
 
@@ -71,6 +75,15 @@ routes = {
 
 
 
+
+    "GET /weather": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Current weather and short forecast from Open-Meteo for latitude/longitude","mimeType":"application/json","serviceName":"Qodnai Weather","tags":["weather","commodity","data"],"extensions":declare_discovery_extension(input={"latitude":"30.0444","longitude":"31.2357"},input_schema={"type":"object","properties":{"latitude":{"type":"string"},"longitude":{"type":"string"}},"required":["latitude","longitude"]},output=OutputConfig(example={"temperature_c":20,"source":"Open-Meteo"}))},
+    "GET /crypto/price": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Low-cost crypto spot price snapshot from CoinGecko public API","mimeType":"application/json","serviceName":"Qodnai Crypto Price","tags":["crypto","price","commodity"],"extensions":declare_discovery_extension(input={"ids":"bitcoin","vs":"usd"},input_schema={"type":"object","properties":{"ids":{"type":"string"},"vs":{"type":"string"}},"required":["ids"]},output=OutputConfig(example={"bitcoin":{"usd":60000}}))},
+    "GET /random": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Cryptographically secure random integer, hex token, or UUID","mimeType":"application/json","serviceName":"Qodnai Secure Random","tags":["random","utility","commodity"],"extensions":declare_discovery_extension(input={"type":"integer","min":"1","max":"100"},input_schema={"type":"object","properties":{"type":{"type":"string"},"min":{"type":"string"},"max":{"type":"string"}}},output=OutputConfig(example={"type":"integer","value":42}))},
+    "GET /time": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Trusted server UTC time, Unix timestamp, and timezone metadata","mimeType":"application/json","serviceName":"Qodnai Time","tags":["time","utility","commodity"],"extensions":declare_discovery_extension(input={},input_schema={"type":"object","properties":{}},output=OutputConfig(example={"unix":1795780000}))},
+    "GET /uuid": {"accepts":{"scheme":"exact","price":UUID_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Generate one RFC-4122 UUIDv4","mimeType":"application/json","serviceName":"Qodnai UUID","tags":["uuid","utility","commodity"],"extensions":declare_discovery_extension(input={},input_schema={"type":"object","properties":{}},output=OutputConfig(example={"uuid":"..."}))},
+    "GET /webpage/markdown": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Convert a public webpage to clean Markdown-like text with robots.txt permission check and honest source metadata","mimeType":"application/json","serviceName":"Qodnai Webpage Markdown","tags":["scraping","markdown","web"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
+    "GET /web/search": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Low-cost web search results using DuckDuckGo through the public Jina Reader rendering layer, with transparent source limits","mimeType":"application/json","serviceName":"Qodnai Web Search","tags":["search","web","scraping"],"extensions":declare_discovery_extension(input={"q":"x402 protocol"},input_schema={"type":"object","properties":{"q":{"type":"string"}},"required":["q"]},output=OutputConfig(example={"query":"x402","results":[]}))},
+    "GET /web/extract": {"accepts":{"scheme":"exact","price":EXTRACT_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Structured extraction from a public webpage using optional CSS selectors plus metadata/text extraction","mimeType":"application/json","serviceName":"Qodnai Structured Web Extract","tags":["extraction","scraping","structured-data"],"extensions":declare_discovery_extension(input={"url":"https://example.com","selector":"h1"},input_schema={"type":"object","properties":{"url":{"type":"string"},"selector":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"matches":[]}))},
     "GET /intel/wallet-risk": {
         "accepts":{"scheme":"exact","price":WALLET_PRICE,"network":NETWORK,"payTo":PAY_TO},
         "description":"Base wallet intelligence and transparent heuristic risk scoring using public RPC plus Blockscout account/token/transaction metadata",
@@ -204,6 +217,14 @@ async def root() -> dict[str, Any]:
             "/scan/url-reputation": {"price": REPUTATION_PRICE, "query": "url=https://example.com"},
             "/scan/contract": {"price": CONTRACT_PRICE, "query": "address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},
             "/scan/headers/free": {"price": "free shallow discovery scan", "query": "url=https://example.com"},
+            "/weather": {"price": MICRO_PRICE, "query": "latitude=30.0444&longitude=31.2357"},
+            "/crypto/price": {"price": MICRO_PRICE, "query": "ids=bitcoin&vs=usd"},
+            "/random": {"price": MICRO_PRICE, "query": "type=integer&min=1&max=100"},
+            "/time": {"price": MICRO_PRICE},
+            "/uuid": {"price": UUID_PRICE},
+            "/webpage/markdown": {"price": MICRO_PRICE, "query": "url=https://example.com"},
+            "/web/search": {"price": MICRO_PRICE, "query": "q=x402 protocol"},
+            "/web/extract": {"price": EXTRACT_PRICE, "query": "url=https://example.com&selector=h1"},
             "/intel/wallet-risk": {"price": WALLET_PRICE, "query": "address=0x..."},
             "/scan/contract/deep": {"price": DEEP_CONTRACT_PRICE, "query": "address=0x..."},
             "/intel/crypto": {"price": CRYPTO_PRICE, "query": "ids=bitcoin,ethereum&vs=usd"},
@@ -497,6 +518,113 @@ async def shallow_scan(target: str) -> dict[str, Any]:
         return {"target": target, "error": main["error"]}
     rows, score = header_analysis(main.get("headers", {}))
     return {"target": target, "final_url": main.get("url"), "status": main.get("status"), "score": score, "security_headers": rows, "note": "free shallow scan; paid scan adds TLS, cookies, fingerprinting, and exposed-file checks"}
+
+def robots_allowed(url:str,user_agent='QodnaiWebBot/0.1'):
+ import urllib.robotparser
+ p=urlparse(url); robots=f'{p.scheme}://{p.netloc}/robots.txt'
+ try:
+  rp=urllib.robotparser.RobotFileParser(); rp.set_url(robots); rp.read()
+  return rp.can_fetch(user_agent,url),robots
+ except Exception: return True,robots
+
+def html_to_markdown(html:str):
+ import re
+ html=re.sub(r'<(script|style|noscript)[^>]*>.*?</\1>',' ',html,flags=re.I|re.S)
+ html=re.sub(r'<h([1-6])[^>]*>(.*?)</h\1>',lambda m:'\n'+'#'*int(m.group(1))+' '+re.sub('<[^>]+>','',m.group(2))+'\n',html,flags=re.I|re.S)
+ html=re.sub(r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',lambda m:'['+re.sub('<[^>]+>','',m.group(2)).strip()+']('+m.group(1)+')',html,flags=re.I|re.S)
+ html=re.sub(r'<(p|br|li|div|section|article)[^>]*>','\n',html,flags=re.I)
+ text=re.sub(r'<[^>]+>',' ',html); text=re.sub(r'[ \t]+',' ',text); text=re.sub(r'\n\s*\n+','\n\n',text)
+ return text.strip()[:20000]
+
+@app.get('/time')
+async def time_endpoint():
+ now=datetime.now(timezone.utc)
+ return {'utc':now.isoformat(),'unix':int(now.timestamp()),'timezone':'UTC','source':'server clock','accuracy_note':'application server clock; not an authenticated NTP attestation'}
+
+@app.get('/uuid')
+async def uuid_endpoint():
+ import uuid
+ return {'uuid':str(uuid.uuid4()),'version':4,'source':'operating-system cryptographic randomness'}
+
+@app.get('/random')
+async def random_endpoint(type:str=Query('integer'),min:int=1,max:int=100,bytes:int=Query(16,ge=1,le=64)):
+ import secrets,uuid
+ t=type.lower()
+ if t=='integer':
+  if min>max or max-min>10**12: return JSONResponse({'error':'invalid integer range'},status_code=400)
+  return {'type':'integer','value':secrets.randbelow(max-min+1)+min,'min':min,'max':max,'source':'secrets.randbelow'}
+ if t=='hex': return {'type':'hex','value':secrets.token_hex(bytes),'bytes':bytes,'source':'secrets.token_hex'}
+ if t=='uuid': return {'type':'uuid','value':str(uuid.uuid4()),'source':'uuid4'}
+ return JSONResponse({'error':'type must be integer, hex, or uuid'},status_code=400)
+
+@app.get('/weather')
+async def weather(latitude:str,longitude:str):
+ try: lat=float(latitude); lon=float(longitude)
+ except Exception: return JSONResponse({'error':'latitude/longitude must be numeric'},status_code=400)
+ if not(-90<=lat<=90 and -180<=lon<=180): return JSONResponse({'error':'coordinates out of range'},status_code=400)
+ params={'latitude':lat,'longitude':lon,'current':'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m','hourly':'temperature_2m,precipitation_probability','forecast_hours':12,'timezone':'auto'}
+ try:
+  async with httpx.AsyncClient(timeout=8) as c: r=await c.get('https://api.open-meteo.com/v1/forecast',params=params); data=r.json()
+  if not data.get('error'):
+   return {'latitude':lat,'longitude':lon,'source':'Open-Meteo public no-key API','current':data.get('current'),'hourly':data.get('hourly'),'units':data.get('current_units'),'retrieved_at':datetime.now(timezone.utc).isoformat()}
+ except Exception: data={'error':True}
+ try:
+  async with httpx.AsyncClient(timeout=12,headers={'User-Agent':'curl/8'}) as c: wr=await c.get(f'https://wttr.in/{lat},{lon}?format=j1'); wd=wr.json()
+  cur=(wd.get('current_condition') or [{}])[0]
+  return {'latitude':lat,'longitude':lon,'source':'wttr.in fallback because Open-Meteo unavailable/rate-limited','current':{'temperature_c':cur.get('temp_C'),'feels_like_c':cur.get('FeelsLikeC'),'humidity_percent':cur.get('humidity'),'weather_description':(cur.get('weatherDesc') or [{}])[0].get('value'),'wind_kmph':cur.get('windspeedKmph')},'nearest_area':(wd.get('nearest_area') or [None])[0],'retrieved_at':datetime.now(timezone.utc).isoformat()}
+ except Exception as e: return JSONResponse({'error':'weather providers unavailable','detail':type(e).__name__+': '+str(e)[:100]},status_code=502)
+
+@app.get('/crypto/price')
+async def crypto_price(ids:str='bitcoin',vs:str='usd'):
+ return await intel_crypto(ids,vs)
+
+@app.get('/webpage/markdown')
+async def webpage_markdown(url:str=Query(...,min_length=4,max_length=2048)):
+ target,error=validate_target(url)
+ if error or not target: return JSONResponse({'error':error or 'invalid target'},status_code=400)
+ allowed,robots=robots_allowed(target)
+ if not allowed: return JSONResponse({'error':'robots.txt disallows automated fetching of this URL','robots_url':robots},status_code=403)
+ async with httpx.AsyncClient(timeout=12,follow_redirects=True,headers={'User-Agent':'QodnaiWebBot/0.1 (+https://x402-paid-api.vercel.app)'}) as c:
+  try: r=await c.get(target); raw=(await r.aread())[:500000]
+  except Exception as e: return JSONResponse({'error':'webpage fetch failed','detail':type(e).__name__+': '+str(e)[:120]},status_code=502)
+ html=raw.decode(r.encoding or 'utf-8',errors='ignore')
+ return {'url':target,'final_url':str(r.url),'status':r.status_code,'markdown':html_to_markdown(html),'source':'direct origin fetch; converted locally','robots_url':robots,'retrieved_at':datetime.now(timezone.utc).isoformat()}
+
+@app.get('/web/search')
+async def web_search_endpoint(q:str=Query(...,min_length=2,max_length=300)):
+ from urllib.parse import quote_plus
+ u='https://r.jina.ai/http://duckduckgo.com/?q='+quote_plus(q)
+ try:
+  async with httpx.AsyncClient(timeout=18,headers={'User-Agent':'QodnaiSearch/0.1'}) as c: r=await c.get(u); txt=r.text[:50000]
+ except Exception as e: return JSONResponse({'error':'search rendering unavailable','detail':type(e).__name__+': '+str(e)[:100]},status_code=502)
+ results=[]
+ seen=set()
+ for m in re.finditer(r'\[([^\]]{8,240})\]\((https?://[^)\s]+)\)',txt):
+  title,url=m.group(1).replace('###','').strip(),m.group(2)
+  if 'duckduckgo.com' in url or 'external-content.duckduckgo.com' in url or title.lower().startswith(('image','search domain')) or url in seen: continue
+  seen.add(url); results.append({'title':title,'url':url.strip()})
+  if len(results)>=10: break
+ return {'query':q,'results':results,'result_count':len(results),'source':'DuckDuckGo rendered through public Jina Reader','limitations':'low-cost best-effort search; ranking/completeness differ from direct browser search; no personalized or logged-in results','retrieved_at':datetime.now(timezone.utc).isoformat()}
+
+@app.get('/web/extract')
+async def web_extract(url:str=Query(...,min_length=4,max_length=2048),selector:str=Query('',max_length=180)):
+ target,error=validate_target(url)
+ if error or not target: return JSONResponse({'error':error or 'invalid target'},status_code=400)
+ allowed,robots=robots_allowed(target)
+ if not allowed: return JSONResponse({'error':'robots.txt disallows automated fetching of this URL','robots_url':robots},status_code=403)
+ try:
+  async with httpx.AsyncClient(timeout=12,follow_redirects=True,headers={'User-Agent':'QodnaiWebBot/0.1'}) as c: r=await c.get(target); raw=(await r.aread())[:500000]
+ except Exception as e: return JSONResponse({'error':'webpage fetch failed','detail':type(e).__name__+': '+str(e)[:120]},status_code=502)
+ html=raw.decode(r.encoding or 'utf-8',errors='ignore')
+ snap=html_text_snapshot(html); matches=[]
+ if selector:
+  try:
+   from bs4 import BeautifulSoup
+   soup=BeautifulSoup(html,'html.parser')
+   matches=[{'text':x.get_text(' ',strip=True)[:500],'html':str(x)[:800]} for x in soup.select(selector)[:25]]
+  except Exception as e: return JSONResponse({'error':'selector extraction failed','detail':type(e).__name__+': '+str(e)[:120]},status_code=400)
+ return {'url':target,'final_url':str(r.url),'status':r.status_code,'metadata':{k:snap.get(k) for k in ['title','meta_description','text_chars','word_count','link_count','external_link_count']},'selector':selector or None,'matches':matches,'robots_url':robots,'source':'direct origin fetch; extraction local','retrieved_at':datetime.now(timezone.utc).isoformat()}
+
 
 
 def valid_evm(a): return isinstance(a,str) and len(a)==42 and a.startswith('0x') and all(c in '0123456789abcdefABCDEF' for c in a[2:])

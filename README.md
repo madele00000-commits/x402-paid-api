@@ -45,6 +45,14 @@ Current production catalog:
 | `GET /scan/domain` | $0.35 | Passive DNS, redirect, TLS, metadata-file, and infrastructure recon |
 | `GET /scan/contract` | $0.35 | Base EVM bytecode existence/proxy/opcode sanity check |
 | `GET /intel/dead-platforms` | $0.10 | Machine-readable dead/cancelled/high-risk agent-platform feed |
+| `GET /weather` | $0.01 | Current weather/short forecast; Open-Meteo primary with transparent wttr.in fallback |
+| `GET /crypto/price` | $0.01 | Low-cost CoinGecko crypto spot prices |
+| `GET /random` | $0.01 | Cryptographically secure integer/hex/UUID randomness |
+| `GET /time` | $0.01 | UTC server time and Unix timestamp |
+| `GET /uuid` | $0.005 | UUIDv4 generation |
+| `GET /webpage/markdown` | $0.01 | Robots-aware public webpage-to-Markdown conversion |
+| `GET /web/search` | $0.01 | Low-cost DuckDuckGo/Jina-rendered web search results |
+| `GET /web/extract` | $0.02 | Robots-aware structured extraction with optional CSS selector |
 | `GET /intel/wallet-risk` | $0.25 | Base wallet intelligence and transparent heuristic risk scoring |
 | `GET /scan/contract/deep` | $0.50 | Premium Base contract bytecode/indexer intelligence |
 | `GET /intel/crypto` | $0.05 | CoinGecko crypto market snapshot with transparent public-source labeling |
