@@ -1500,3 +1500,87 @@ def custom_openapi() -> dict[str, Any]:
 
 
 app.openapi = custom_openapi
+
+
+FIATDOCK_MCP_TOOLS = [
+    {
+        "name": "token_security_scan",
+        "description": "Deterministic EVM token evidence: indexed liquidity, pair age, volume, transaction counts, price action, and transparent risk heuristics. Intended for FiatDock paid marketplace calls.",
+        "inputSchema": {"type":"object","properties":{"address":{"type":"string","description":"Token contract address"},"chain":{"type":"string","default":"base"}},"required":["address"]},
+    },
+    {
+        "name": "clean_web_extraction",
+        "description": "Extract one public webpage as clean Markdown-like text with robots.txt permission checks. Intended for FiatDock paid marketplace calls.",
+        "inputSchema": {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]},
+    },
+]
+
+
+def mcp_result_payload(value: Any) -> dict[str, Any]:
+    status = getattr(value, "status_code", 200)
+    if isinstance(value, JSONResponse):
+        try:
+            value = json.loads(value.body)
+        except Exception:
+            value = value.body.decode(errors="replace")
+    text = value if isinstance(value, str) else json.dumps(value, indent=2)
+    return {"content": [{"type": "text", "text": text}], "isError": status >= 400}
+
+
+async def fiatdock_mcp_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    args = dict(arguments or {})
+    try:
+        if name == "token_security_scan":
+            return mcp_result_payload(await intel_token(address=str(args.get("address") or ""), chain=str(args.get("chain") or "base")))
+        if name == "clean_web_extraction":
+            return mcp_result_payload(await web_read(url=str(args.get("url") or "")))
+        return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
+    except Exception as exc:
+        return {"content": [{"type": "text", "text": "Tool execution failed: " + type(exc).__name__}], "isError": True}
+
+
+async def fiatdock_mcp_rpc_message(msg: dict[str, Any]) -> dict[str, Any] | None:
+    method = msg.get("method")
+    ident = msg.get("id")
+    if ident is None and method in ("notifications/initialized", "notifications/cancelled"):
+        return None
+    if method == "initialize":
+        params = msg.get("params") or {}
+        return {"jsonrpc":"2.0","id":ident,"result":{"protocolVersion":params.get("protocolVersion") or "2025-06-18","capabilities":{"tools":{"listChanged":False}},"serverInfo":{"name":"qodnai-fiatdock-services","version":"0.1.0"}}}
+    if method == "ping":
+        return {"jsonrpc":"2.0","id":ident,"result":{}}
+    if method == "tools/list":
+        return {"jsonrpc":"2.0","id":ident,"result":{"tools":FIATDOCK_MCP_TOOLS}}
+    if method == "resources/list":
+        return {"jsonrpc":"2.0","id":ident,"result":{"resources":[]}}
+    if method == "prompts/list":
+        return {"jsonrpc":"2.0","id":ident,"result":{"prompts":[]}}
+    if method == "tools/call":
+        params = msg.get("params") or {}
+        result = await fiatdock_mcp_call(params.get("name",""), params.get("arguments") or {})
+        return {"jsonrpc":"2.0","id":ident,"result":result}
+    return {"jsonrpc":"2.0","id":ident,"error":{"code":-32601,"message":"Method not found"}}
+
+
+@app.post("/fiatdock/mcp")
+async def fiatdock_mcp_rpc(request: Request) -> Any:
+    try:
+        msg = await request.json()
+    except Exception:
+        return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400)
+    if isinstance(msg, list):
+        responses = []
+        for item in msg:
+            out = await fiatdock_mcp_rpc_message(item)
+            if out is not None:
+                responses.append(out)
+        return JSONResponse(responses)
+    out = await fiatdock_mcp_rpc_message(msg)
+    if out is None:
+        return Response(status_code=202)
+    return JSONResponse(out)
+
+
+@app.get("/fiatdock/mcp")
+async def fiatdock_mcp_info() -> dict[str, Any]:
+    return {"name":"qodnai-fiatdock-services","version":"0.1.0","transport":"streamable-http"}
