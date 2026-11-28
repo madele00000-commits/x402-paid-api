@@ -1275,6 +1275,10 @@ def custom_openapi() -> dict[str, Any]:
         "Payment is accepted either as x402 USDC on Base or as a Skyfire KYAPay token in the kyapay-token header. "
         "Prices vary by endpoint and are shown in the x402 discovery metadata."
     )
+    schema["info"]["x-guidance"] = (
+        "Paid endpoints use x402 exact USDC on Base. Call any endpoint without payment to receive the live 402 challenge, "
+        "then retry with the x-payment payload. Endpoint prices are fixed and declared per operation in x-payment-info."
+    )
     components = schema.setdefault("components", {})
     security_schemes = components.setdefault("securitySchemes", {})
     security_schemes["kyapay"] = {"type": "apiKey", "in": "header", "name": "kyapay-token", "description": "Skyfire pay or kya-pay JWT for this seller service"}
@@ -1287,6 +1291,12 @@ def custom_openapi() -> dict[str, Any]:
             operation["description"] = config.get("description", "")
             operation["tags"] = config.get("tags", [])
             operation["security"] = [{"kyapay": []}, {"x402": []}]
+            price = str(config.get("accepts", {}).get("price", "0")).lstrip("$")
+            operation["x-payment-info"] = {
+                "price": {"mode": "fixed", "currency": "USD", "amount": f"{Decimal(price):.6f}"},
+                "protocols": [{"x402": {}}],
+            }
+            operation.setdefault("responses", {})["402"] = {"description": "Payment Required"}
     for path in ["/", "/health", "/.well-known/x402", "/openapi.json", "/scan/headers/free"]:
         for operation in schema.get("paths", {}).get(path, {}).values():
             if isinstance(operation, dict):
