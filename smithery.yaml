@@ -1,0 +1,19 @@
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    required: [x402PrivateKey]
+    properties:
+      x402PrivateKey:
+        type: string
+        title: Base EVM private key
+        description: Funded Base EVM private key used only to sign x402 payments. Use a low-balance operational wallet.
+      baseUrl:
+        type: string
+        default: https://x402-paid-api.vercel.app
+        description: Qodnai x402 API base URL.
+  commandFunction: |-
+    (config) => ({ command: 'sh', args: ['-c', 'cd mcp-server && npm ci --silent && X402_PRIVATE_KEY="$X402_PRIVATE_KEY" QODNAI_X402_BASE_URL="$QODNAI_X402_BASE_URL" node index.js'], env: { X402_PRIVATE_KEY: config.x402PrivateKey, QODNAI_X402_BASE_URL: config.baseUrl || 'https://x402-paid-api.vercel.app' } })
+  exampleConfig:
+    x402PrivateKey: 0x0000000000000000000000000000000000000000000000000000000000000000
+    baseUrl: https://x402-paid-api.vercel.app

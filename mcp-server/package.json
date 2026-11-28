@@ -1,0 +1,40 @@
+{
+  "name": "qodnai-x402-mcp",
+  "version": "0.1.0",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "keywords": [
+    "mcp",
+    "x402",
+    "usdc",
+    "base",
+    "agent-tools",
+    "security-intel"
+  ],
+  "author": "",
+  "license": "MIT",
+  "description": "MCP server exposing Qodnai x402 pay-per-call security, chain, web and market-data APIs",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@x402/evm": "^2.32.0",
+    "@x402/fetch": "^2.32.0",
+    "viem": "^2.58.8",
+    "zod": "^4.6.7"
+  },
+  "type": "module",
+  "bin": {
+    "qodnai-x402-mcp": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/madele00000-commits/x402-paid-api.git",
+    "directory": "mcp-server"
+  },
+  "homepage": "https://x402-paid-api.vercel.app"
+}
