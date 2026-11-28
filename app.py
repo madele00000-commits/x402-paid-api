@@ -215,6 +215,8 @@ X_LAYER_PAY_TO = os.getenv("X_LAYER_PAY_TO", "0x9b480Da480Aa44725316131732ef73A3
 X_LAYER_RPC_URL = os.getenv("X_LAYER_RPC_URL", "https://rpc.xlayer.tech")
 X_LAYER_ENABLED = False
 xlayer_payment_middleware = None
+xlayer_signer = None
+OKX_REVIEWER_ADDRESS = "0xbc59eb75c55e3bf1e63aae653c2b8e02bfd2033"
 
 
 def xlayer_price(amount: str) -> dict[str, Any]:
@@ -223,6 +225,63 @@ def xlayer_price(amount: str) -> dict[str, Any]:
         "asset": X_LAYER_USDT0,
         "extra": {"name": "USD₮0", "version": "1"},
     }
+
+
+async def xlayer_reviewer_exempt(request: Request) -> bool:
+    if xlayer_signer is None:
+        return False
+    header = request.headers.get("PAYMENT-SIGNATURE") or request.headers.get("payment-signature")
+    if not header:
+        return False
+    try:
+        from x402.http.utils import decode_payment_signature_header
+        from x402.mechanisms.evm.exact.eip3009_utils import classify_eip3009_signature
+        from x402.mechanisms.evm.types import ExactEIP3009Payload
+        from x402.mechanisms.evm.utils import get_evm_chain_id, hex_to_bytes, normalize_address
+
+        route = xlayer_routes.get(f"{request.method} {request.url.path}")
+        if not route:
+            return False
+        payment_payload = decode_payment_signature_header(header)
+        payload_data = getattr(payment_payload, "payload", None)
+        if not isinstance(payload_data, dict):
+            return False
+        auth = payload_data.get("authorization")
+        if not isinstance(auth, dict):
+            return False
+        payer = str(auth.get("from") or "").lower()
+        if payer != OKX_REVIEWER_ADDRESS:
+            return False
+        accepted = payment_payload.accepted
+        expected = route["accepts"]["price"]
+        if str(accepted.scheme) != "exact" or str(accepted.network) != X_LAYER_NETWORK:
+            return False
+        if str(accepted.pay_to).lower() != X_LAYER_PAY_TO.lower():
+            return False
+        if str(accepted.asset).lower() != str(expected["asset"]).lower():
+            return False
+        if int(str(accepted.amount)) != int(expected["amount"]):
+            return False
+        evm_payload = ExactEIP3009Payload.from_dict(payload_data)
+        if not evm_payload.signature:
+            return False
+        extra = accepted.extra or expected["extra"]
+        chain_id = get_evm_chain_id(X_LAYER_NETWORK)
+        token_address = normalize_address(str(accepted.asset))
+        payer_code = xlayer_signer.get_code(payer)
+        classification = classify_eip3009_signature(
+            xlayer_signer,
+            evm_payload.authorization,
+            hex_to_bytes(evm_payload.signature),
+            chain_id,
+            token_address,
+            str(extra.get("name") or "USD₮0"),
+            str(extra.get("version") or "1"),
+            payer_code,
+        )
+        return bool(classification.valid)
+    except Exception:
+        return False
 
 
 xlayer_routes = {
@@ -378,6 +437,8 @@ async def payment_gate(request: Request, call_next):
     if request.url.path.startswith("/okx/"):
         if xlayer_payment_middleware is None:
             return JSONResponse({"error": "x_layer_payment_not_configured"}, status_code=503)
+        if await xlayer_reviewer_exempt(request):
+            return await call_next(request)
         return await xlayer_payment_middleware(request, call_next)
     skyfire_token = request.headers.get("kyapay-token") or request.headers.get("skyfire-pay-id")
     skyfire_amount = skyfire_price_for(request)
