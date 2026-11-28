@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.madele00000-commits/qodnai-x402-security-intel",
+  "title": "Qodnai x402 Security Intelligence",
+  "description": "Security, chain, web, market, and utility tools paid per call with x402.",
+  "repository": {
+    "url": "https://github.com/madele00000-commits/x402-paid-api",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://x402-paid-api.vercel.app/mcp"
+    }
+  ]
+}
