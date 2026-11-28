@@ -1505,11 +1505,13 @@ app.openapi = custom_openapi
 FIATDOCK_MCP_TOOLS = [
     {
         "name": "token_security_scan",
+        "title": "Token Security Evidence Scan",
         "description": "Deterministic EVM token evidence: indexed liquidity, pair age, volume, transaction counts, price action, and transparent risk heuristics. Intended for FiatDock paid marketplace calls.",
         "inputSchema": {"type":"object","properties":{"address":{"type":"string","description":"Token contract address"},"chain":{"type":"string","default":"base"}},"required":["address"]},
     },
     {
         "name": "clean_web_extraction",
+        "title": "Clean Web Extraction",
         "description": "Extract one public webpage as clean Markdown-like text with robots.txt permission checks. Intended for FiatDock paid marketplace calls.",
         "inputSchema": {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]},
     },
