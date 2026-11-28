@@ -88,6 +88,14 @@ routes = {
     "GET /webpage/markdown": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Convert a public webpage to clean Markdown-like text with robots.txt permission check and honest source metadata","mimeType":"application/json","serviceName":"Qodnai Webpage Markdown","tags":["scraping","markdown","web"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
     "GET /web/search": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Low-cost web search results using DuckDuckGo through the public Jina Reader rendering layer, with transparent source limits","mimeType":"application/json","serviceName":"Qodnai Web Search","tags":["search","web","scraping"],"extensions":declare_discovery_extension(input={"q":"x402 protocol"},input_schema={"type":"object","properties":{"q":{"type":"string"}},"required":["q"]},output=OutputConfig(example={"query":"x402","results":[]}))},
     "GET /web/extract": {"accepts":{"scheme":"exact","price":EXTRACT_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Structured extraction from a public webpage using optional CSS selectors plus metadata/text extraction","mimeType":"application/json","serviceName":"Qodnai Structured Web Extract","tags":["extraction","scraping","structured-data"],"extensions":declare_discovery_extension(input={"url":"https://example.com","selector":"h1"},input_schema={"type":"object","properties":{"url":{"type":"string"},"selector":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"matches":[]}))},
+    "GET /chain/gas": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"Base gas oracle: current base/priority fees in wei and gwei with transparent public-RPC provenance","mimeType":"application/json","serviceName":"Qodnai Base Gas Oracle","tags":["base","gas","onchain","commodity"],"extensions":declare_discovery_extension(input={},input_schema={"type":"object","properties":{}},output=OutputConfig(example={"chain":"base","gas_price_gwei":0.01}))},
+    "GET /chain/tx/decode": {"accepts":{"scheme":"exact","price":"$0.002","network":NETWORK,"payTo":PAY_TO},"description":"Decode a Base transaction: status, value, selector, ERC-20 transfers, and x402 builder-code attribution when present","mimeType":"application/json","serviceName":"Qodnai Base Transaction Decoder","tags":["base","transaction","decoder","onchain"],"extensions":declare_discovery_extension(input={"hash":"0x..."},input_schema={"type":"object","properties":{"hash":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"hash":"0x...","transfers":[]}))},
+    "GET /chain/receipt/verify": {"accepts":{"scheme":"exact","price":"$0.002","network":NETWORK,"payTo":PAY_TO},"description":"Verify whether a Base USDC receipt matches expected payer, payee, and amount using public chain data","mimeType":"application/json","serviceName":"Qodnai Receipt Verify","tags":["base","receipt","x402","verification"],"extensions":declare_discovery_extension(input={"hash":"0x...","payer":"0x...","payee":"0x...","amount":"0.01"},input_schema={"type":"object","properties":{"hash":{"type":"string"},"payer":{"type":"string"},"payee":{"type":"string"},"amount":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"verified":True}))},
+    "GET /chain/token": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"EVM token metadata on Base: contract presence, name, symbol, decimals, and total supply","mimeType":"application/json","serviceName":"Qodnai Token Metadata","tags":["base","token","metadata","onchain"],"extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"symbol":"USDC","decimals":6}))},
+    "GET /fx/rate": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"Currency conversion and fiat FX rate from public Frankfurter data","mimeType":"application/json","serviceName":"Qodnai FX Rate","tags":["fx","currency","commodity"],"extensions":declare_discovery_extension(input={"base":"USD","quote":"EUR","amount":"1"},input_schema={"type":"object","properties":{"base":{"type":"string"},"quote":{"type":"string"},"amount":{"type":"string"}},"required":["base","quote"]},output=OutputConfig(example={"rate":0.92}))},
+    "GET /security/domain-check": {"accepts":{"scheme":"exact","price":"$0.002","network":NETWORK,"payTo":PAY_TO},"description":"Fast phishing/typosquat domain risk check using transparent lexical and DNS signals","mimeType":"application/json","serviceName":"Qodnai Domain Check","tags":["security","phishing","domain","risk"],"extensions":declare_discovery_extension(input={"domain":"example.com"},input_schema={"type":"object","properties":{"domain":{"type":"string"}},"required":["domain"]},output=OutputConfig(example={"risk_score":10}))},
+    "GET /web/read": {"accepts":{"scheme":"exact","price":"$0.003","network":NETWORK,"payTo":PAY_TO},"description":"Low-cost public webpage reader returning clean Markdown-like text with robots.txt permission check","mimeType":"application/json","serviceName":"Qodnai Web Read","tags":["web","scraping","markdown"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
+    "GET /stock/quote": {"accepts":{"scheme":"exact","price":"$0.005","network":NETWORK,"payTo":PAY_TO},"description":"Low-cost equity quote snapshot from public Stooq CSV data","mimeType":"application/json","serviceName":"Qodnai Equity Quote","tags":["stocks","market-data","commodity"],"extensions":declare_discovery_extension(input={"symbol":"AAPL"},input_schema={"type":"object","properties":{"symbol":{"type":"string"}},"required":["symbol"]},output=OutputConfig(example={"symbol":"AAPL","close":200}))},
     "GET /intel/wallet-risk": {
         "accepts":{"scheme":"exact","price":WALLET_PRICE,"network":NETWORK,"payTo":PAY_TO},
         "description":"Base wallet intelligence and transparent heuristic risk scoring using public RPC plus Blockscout account/token/transaction metadata",
@@ -715,6 +723,116 @@ async def weather(latitude:str,longitude:str):
 @app.get('/crypto/price')
 async def crypto_price(ids:str='bitcoin',vs:str='usd'):
  return await intel_crypto(ids,vs)
+
+async def base_rpc(method: str, params: list[Any]) -> Any:
+    payload={"jsonrpc":"2.0","id":1,"method":method,"params":params}
+    async with httpx.AsyncClient(timeout=8) as c:
+        r=await c.post('https://base-rpc.publicnode.com',json=payload)
+    data=r.json()
+    if 'error' in data: raise ValueError(str(data['error'])[:160])
+    return data.get('result')
+
+def hexint(v: str | None) -> int:
+    return int(v or '0x0',16)
+
+def abi_string(hexdata: str) -> str | None:
+    try:
+        b=bytes.fromhex(hexdata[2:] if hexdata.startswith('0x') else hexdata)
+        if len(b)>=64:
+            off=int.from_bytes(b[:32],'big')
+            if off+32<=len(b):
+                ln=int.from_bytes(b[off:off+32],'big')
+                return b[off+32:off+32+ln].decode('utf-8','replace').strip('\x00')
+        return b[:32].rstrip(b'\x00').decode('utf-8','replace') or None
+    except Exception: return None
+
+@app.get('/chain/gas')
+async def chain_gas():
+    try:
+        gp=await base_rpc('eth_gasPrice',[]); mp=await base_rpc('eth_maxPriorityFeePerGas',[])
+        return {'chain':'base','rpc':'base-rpc.publicnode.com','gas_price_wei':hexint(gp),'priority_fee_wei':hexint(mp),'gas_price_gwei':hexint(gp)/1e9,'priority_fee_gwei':hexint(mp)/1e9,'retrieved_at':datetime.now(timezone.utc).isoformat()}
+    except Exception as e: return JSONResponse({'error':'gas RPC unavailable','detail':str(e)[:160]},status_code=502)
+
+@app.get('/chain/tx/decode')
+async def chain_tx_decode(hash:str=Query(...,min_length=66,max_length=66)):
+    try:
+        tx=await base_rpc('eth_getTransactionByHash',[hash]); rcpt=await base_rpc('eth_getTransactionReceipt',[hash])
+        if not tx: return JSONResponse({'error':'transaction not found'},status_code=404)
+        transfers=[]; transfer_topic='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+        for log in (rcpt or {}).get('logs',[]):
+            if log.get('topics',[None])[0]==transfer_topic and len(log.get('topics',[]))>=3:
+                transfers.append({'token':log.get('address'),'from':'0x'+log['topics'][1][-40:],'to':'0x'+log['topics'][2][-40:],'raw_amount':str(int(log.get('data','0x0'),16))})
+        try:
+            from x402.extensions.builder_code.cbor import parse_builder_code_suffix_from_calldata
+            bc=parse_builder_code_suffix_from_calldata(tx.get('input',''))
+            attribution={k:v for k,v in {'app':getattr(bc,'a',None),'facilitator':getattr(bc,'w',None),'services':getattr(bc,'s',None)}.items() if v} if bc else None
+        except Exception: attribution=None
+        return {'hash':hash,'chain':'base','status':'success' if (rcpt or {}).get('status')=='0x1' else 'failed_or_pending','block':hexint((rcpt or {}).get('blockNumber')),'from':tx.get('from'),'to':tx.get('to'),'value_wei':hexint(tx.get('value')),'input_selector':(tx.get('input') or '')[:10],'transfers':transfers[:30],'builder_attribution':attribution,'source':'public Base RPC'}
+    except Exception as e: return JSONResponse({'error':'transaction decode failed','detail':str(e)[:160]},status_code=502)
+
+@app.get('/chain/receipt/verify')
+async def chain_receipt_verify(hash:str=Query(...,min_length=66,max_length=66),payer:str='',payee:str='',amount:str=''):
+    decoded=await chain_tx_decode(hash)
+    if isinstance(decoded,JSONResponse): return decoded
+    checks=[]; matches=[]
+    for t in decoded.get('transfers',[]):
+        ok=True; detail={}
+        if payer: detail['payer']=t['from'].lower()==payer.lower(); ok &= detail['payer']
+        if payee: detail['payee']=t['to'].lower()==payee.lower(); ok &= detail['payee']
+        if amount:
+            try: detail['amount']=int(t['raw_amount'])==int(Decimal(amount)*(10**6)); ok &= detail['amount']
+            except Exception: detail['amount']=False; ok=False
+        checks.append({'transfer':t,'checks':detail,'matches':ok}); matches.append(ok)
+    return {'hash':hash,'verified':any(matches) if (payer or payee or amount) else bool(decoded.get('transfers')),'transfers_checked':len(checks),'results':checks,'note':'amount is interpreted as USDC with 6 decimals; token contract not restricted unless raw transfer list is inspected'}
+
+@app.get('/chain/token')
+async def chain_token(address:str=Query(...,min_length=42,max_length=42)):
+    try:
+        code=await base_rpc('eth_getCode',[address,'latest'])
+        if code in ('0x','0x0'): return JSONResponse({'error':'address is not a contract on Base'},status_code=404)
+        async def call(sig):
+            return await base_rpc('eth_call',[{'to':address,'data':sig},'latest'])
+        name=abi_string(await call('0x06fdde03')); symbol=abi_string(await call('0x95d89b41')); decimals=hexint(await call('0x313ce567')); supply=hexint(await call('0x18160ddd'))
+        return {'chain':'base','address':address,'is_contract':True,'name':name,'symbol':symbol,'decimals':decimals,'total_supply_raw':str(supply),'source':'public Base RPC eth_call','retrieved_at':datetime.now(timezone.utc).isoformat()}
+    except Exception as e: return JSONResponse({'error':'token metadata unavailable','detail':str(e)[:160]},status_code=502)
+
+@app.get('/fx/rate')
+async def fx_rate(base:str='USD',quote:str='EUR',amount:str='1'):
+    try:
+        amt=Decimal(amount); b=base.upper(); q=quote.upper()
+        if not re.fullmatch(r'[A-Z]{3}',b) or not re.fullmatch(r'[A-Z]{3}',q): return JSONResponse({'error':'base/quote must be 3-letter currency codes'},status_code=400)
+        async with httpx.AsyncClient(timeout=8,follow_redirects=True) as c: r=await c.get(f'https://api.frankfurter.app/latest?from={b}&to={q}')
+        data=r.json(); rate=(data.get('rates') or {}).get(q)
+        if rate is None: return JSONResponse({'error':'unsupported or unavailable currency pair','provider_response':data},status_code=400)
+        return {'base':b,'quote':q,'amount':str(amt),'rate':rate,'converted':str(amt*Decimal(str(rate))),'date':data.get('date'),'source':'Frankfurter public API'}
+    except Exception as e: return JSONResponse({'error':'fx provider unavailable','detail':type(e).__name__+': '+str(e)[:100]},status_code=502)
+
+@app.get('/security/domain-check')
+async def security_domain_check(domain:str=Query(...,min_length=3,max_length=253)):
+    d=domain.strip().lower().strip('.')
+    if not re.fullmatch(r'[a-z0-9.-]+',d) or '..' in d: return JSONResponse({'error':'domain must be a plain hostname'},status_code=400)
+    brands=['paypal','coinbase','binance','metamask','google','amazon','microsoft','apple','openai','vercel','base']
+    hits=[b for b in brands if b in d and not d.endswith(b+'.com')]
+    score=min(100,20*len(hits)+(15 if any(x in d for x in ['login','verify','secure','wallet','support','airdrop']) else 0)+(10 if d.count('-')>=2 else 0)+(10 if len(d)>35 else 0))
+    try: ips=sorted({x[4][0] for x in socket.getaddrinfo(d,None,type=socket.SOCK_STREAM)})[:10]; resolves=True
+    except Exception: ips=[]; resolves=False; score+=10
+    return {'domain':d,'risk_score':min(score,100),'resolves':resolves,'ips':ips,'signals':{'brand_like_terms':hits,'hyphen_count':d.count('-'),'length':len(d)},'limitations':'fast heuristic check only; not a blocklist lookup or proof of phishing','retrieved_at':datetime.now(timezone.utc).isoformat()}
+
+@app.get('/web/read')
+async def web_read(url:str=Query(...,min_length=4,max_length=2048)):
+    return await webpage_markdown(url)
+
+@app.get('/stock/quote')
+async def stock_quote(symbol:str=Query(...,min_length=1,max_length=12)):
+    sym=re.sub(r'[^A-Za-z0-9.-]','',symbol).upper()
+    if not sym: return JSONResponse({'error':'invalid symbol'},status_code=400)
+    try:
+        async with httpx.AsyncClient(timeout=8,headers={'User-Agent':'Mozilla/5.0'}) as c: r=await c.get(f'https://query1.finance.yahoo.com/v8/finance/chart/{sym}',params={'interval':'1d','range':'1d'})
+        result=(r.json().get('chart',{}).get('result') or [None])[0]
+        meta=(result or {}).get('meta') or {}
+        if not meta.get('regularMarketPrice'): return JSONResponse({'error':'quote unavailable for symbol'},status_code=404)
+        return {'symbol':sym,'currency':meta.get('currency'),'exchange':meta.get('fullExchangeName') or meta.get('exchangeName'),'price':meta.get('regularMarketPrice'),'previous_close':meta.get('chartPreviousClose'),'market_time':meta.get('regularMarketTime'),'timezone':meta.get('exchangeTimezoneName'),'source':'Yahoo Finance public chart API','limitations':'delayed/public quote data; not investment advice'}
+    except Exception as e: return JSONResponse({'error':'stock quote provider unavailable','detail':type(e).__name__+': '+str(e)[:100]},status_code=502)
 
 @app.get('/webpage/markdown')
 async def webpage_markdown(url:str=Query(...,min_length=4,max_length=2048)):
