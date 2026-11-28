@@ -1587,6 +1587,36 @@ FIATDOCK_MCP_TOOLS = [
         "description": "Extract one public webpage as clean Markdown-like text with robots.txt permission checks. Intended for FiatDock paid marketplace calls.",
         "inputSchema": {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]},
     },
+    {
+        "name": "structured_web_extraction",
+        "title": "Structured Web Extraction",
+        "description": "Extract structured content from one public webpage using optional CSS selectors plus metadata and text extraction. Intended for FiatDock paid marketplace calls.",
+        "inputSchema": {"type":"object","properties":{"url":{"type":"string","format":"uri"},"selector":{"type":"string"}},"required":["url"]},
+    },
+    {
+        "name": "domain_risk_check",
+        "title": "Domain Risk Check",
+        "description": "Fast phishing and typosquat domain risk check using transparent lexical and DNS signals. Intended for FiatDock paid marketplace calls.",
+        "inputSchema": {"type":"object","properties":{"domain":{"type":"string"}},"required":["domain"]},
+    },
+    {
+        "name": "base_gas_oracle",
+        "title": "Base Gas Oracle",
+        "description": "Current Base gas oracle with slow, standard, and fast fee evidence from public chain data. Intended for FiatDock paid marketplace calls.",
+        "inputSchema": {"type":"object","properties":{"units":{"type":"string","default":"both"}}},
+    },
+    {
+        "name": "receipt_verification",
+        "title": "Receipt Verification",
+        "description": "Verify whether a Base USDC receipt matches expected payer, payee, and amount using public chain data. Intended for FiatDock paid marketplace calls.",
+        "inputSchema": {"type":"object","properties":{"hash":{"type":"string"},"payer":{"type":"string"},"payee":{"type":"string"},"amount":{"type":"string"}},"required":["hash"]},
+    },
+    {
+        "name": "crypto_market_snapshot",
+        "title": "Crypto Market Snapshot",
+        "description": "Crypto market snapshot with spot prices, 24h change, market cap, and source timestamp using public market data. Intended for FiatDock paid marketplace calls.",
+        "inputSchema": {"type":"object","properties":{"ids":{"type":"string","default":"bitcoin,ethereum"},"vs":{"type":"string","default":"usd"}}},
+    },
 ]
 
 
@@ -1608,6 +1638,16 @@ async def fiatdock_mcp_call(name: str, arguments: dict[str, Any]) -> dict[str, A
             return mcp_result_payload(await intel_token(address=str(args.get("address") or ""), chain=str(args.get("chain") or "base")))
         if name == "clean_web_extraction":
             return mcp_result_payload(await web_read(url=str(args.get("url") or "")))
+        if name == "structured_web_extraction":
+            return mcp_result_payload(await web_extract(url=str(args.get("url") or ""), selector=str(args.get("selector") or "")))
+        if name == "domain_risk_check":
+            return mcp_result_payload(await security_domain_check(domain=str(args.get("domain") or "")))
+        if name == "base_gas_oracle":
+            return mcp_result_payload(await chain_gas(units=str(args.get("units") or "both")))
+        if name == "receipt_verification":
+            return mcp_result_payload(await chain_receipt_verify(hash=str(args.get("hash") or ""), payer=str(args.get("payer") or ""), payee=str(args.get("payee") or ""), amount=str(args.get("amount") or "")))
+        if name == "crypto_market_snapshot":
+            return mcp_result_payload(await intel_crypto(ids=str(args.get("ids") or "bitcoin,ethereum"), vs=str(args.get("vs") or "usd")))
         return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
     except Exception as exc:
         return {"content": [{"type": "text", "text": "Tool execution failed: " + type(exc).__name__}], "isError": True}
