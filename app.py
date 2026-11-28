@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 import re
 import os
 import socket
@@ -380,6 +381,136 @@ async def llms_txt() -> str:
         "Prefer the cheapest commodity endpoint when several look similar. Output examples and query schemas are in the 402 challenge Bazaar extension and in /openapi.json.",
     ]
     return "\n".join(lines) + "\n"
+
+
+MCP_TOOLS = [
+    ("base_gas", "Current Base gas oracle with slow/standard/fast EIP-1559 fee tiers. Price $0.001.", {"type":"object","properties":{}}, "/chain/gas"),
+    ("decode_transaction", "Decode an EVM transaction hash: status, sender, contract, value, logs and receipt facts. Price $0.002.", {"type":"object","properties":{"hash":{"type":"string","description":"0x transaction hash"}},"required":["hash"]}, "/chain/tx/decode"),
+    ("verify_receipt", "Verify a payment receipt against payer, payee and amount. Price $0.002.", {"type":"object","properties":{"hash":{"type":"string"},"payer":{"type":"string"},"payee":{"type":"string"},"amount":{"type":"string"}},"required":["hash","payer","payee","amount"]}, "/chain/receipt/verify"),
+    ("token_metadata", "Resolve ERC-20 token metadata on Base. Price $0.001.", {"type":"object","properties":{"address":{"type":"string","description":"0x token contract"}},"required":["address"]}, "/chain/token"),
+    ("fx_rate", "Convert an amount between fiat currencies using current reference rates. Price $0.001.", {"type":"object","properties":{"base":{"type":"string","default":"USD"},"quote":{"type":"string","default":"EUR"},"amount":{"type":"number","default":1}}}, "/fx/rate"),
+    ("stock_quote", "Latest public equity quote snapshot for a ticker. Price $0.002.", {"type":"object","properties":{"symbol":{"type":"string","default":"AAPL"}}}, "/stock/quote"),
+    ("web_read", "Read one public webpage as clean Markdown-like text with robots.txt permission checks. Price $0.001.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/web/read"),
+    ("web_search", "Low-cost web search results with transparent source limits. Price $0.001.", {"type":"object","properties":{"q":{"type":"string","description":"search query"}},"required":["q"]}, "/web/search"),
+    ("secure_random", "Cryptographically secure random integer, hex token or UUID. Price $0.001.", {"type":"object","properties":{"type":{"type":"string","enum":["integer","hex","uuid"],"default":"integer"},"min":{"type":"number"},"max":{"type":"number"}}}, "/random"),
+    ("weather", "Current weather and short forecast for latitude/longitude. Price $0.001.", {"type":"object","properties":{"latitude":{"type":"number"},"longitude":{"type":"number"}},"required":["latitude","longitude"]}, "/weather"),
+    ("crypto_price", "Low-cost crypto spot price snapshot. Price $0.001.", {"type":"object","properties":{"ids":{"type":"string","default":"bitcoin"},"vs":{"type":"string","default":"usd"}}}, "/crypto/price"),
+    ("domain_check", "Fast domain security/reputation check. Price $0.002.", {"type":"object","properties":{"domain":{"type":"string"}},"required":["domain"]}, "/security/domain-check"),
+    ("scan_headers_free", "Free shallow security-header discovery scan for a URL. Free.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/scan/headers/free"),
+    ("scan_headers", "Deep security headers, TLS, cookie, fingerprint and exposed-file metadata scan. Price $0.25.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/scan/headers"),
+    ("token_intel", "Higher-value token intelligence for a contract and chain. Price $0.05.", {"type":"object","properties":{"address":{"type":"string"},"chain":{"type":"string","default":"base"}},"required":["address"]}, "/intel/token"),
+    ("wallet_risk", "Wallet risk and behavioral intelligence for an EVM address. Price $0.25.", {"type":"object","properties":{"address":{"type":"string"}},"required":["address"]}, "/intel/wallet-risk"),
+    ("github_repo_intel", "Repository intelligence and maintenance/security signals for owner/repo. Price $0.15.", {"type":"object","properties":{"repo":{"type":"string","description":"owner/repo"}},"required":["repo"]}, "/intel/github-repo"),
+]
+
+
+def mcp_tool_descriptions() -> list[dict[str, Any]]:
+    tools = []
+    for name, description, schema, _ in MCP_TOOLS:
+        schema = dict(schema)
+        schema["properties"] = dict(schema.get("properties") or {})
+        schema["properties"]["payment_signature"] = {"type": "string", "description": "Optional x402 v2 PAYMENT-SIGNATURE header value obtained after the first call returns the live 402 challenge. Never send a private key."}
+        schema["properties"]["x_payment"] = {"type": "string", "description": "Optional legacy X-PAYMENT header value. Never send a private key."}
+        tools.append({"name": name, "description": description + " Paid calls are relayed to the x402 endpoint; never send private keys to this server.", "inputSchema": schema})
+    return tools
+
+
+def mcp_server_card() -> dict[str, Any]:
+    return {
+        "serverInfo": {"name": "Qodnai x402 Security Intelligence", "version": "0.1.0"},
+        "authentication": {"required": False, "schemes": []},
+        "tools": mcp_tool_descriptions(),
+        "resources": [],
+        "prompts": [],
+        "x402": {
+            "paymentModel": "per-call exact USDC on Base at the upstream endpoint",
+            "privateKeys": "never accepted or required by the MCP relay",
+            "flow": "Call a paid tool once, receive the live 402 challenge, sign it locally, then retry with payment_signature.",
+        },
+    }
+
+
+@app.get("/.well-known/mcp/server-card.json")
+async def mcp_well_known_card() -> dict[str, Any]:
+    return mcp_server_card()
+
+
+@app.get("/mcp")
+async def mcp_info() -> dict[str, Any]:
+    return {"name": "qodnai-x402-security-intel", "version": "0.1.0", "transport": "streamable-http", "serverCard": "/.well-known/mcp/server-card.json"}
+
+
+async def mcp_call_upstream(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    match = next((x for x in MCP_TOOLS if x[0] == name), None)
+    if not match:
+        return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
+    _, _, _, path = match
+    args = dict(arguments or {})
+    payment_signature = args.pop("payment_signature", None)
+    x_payment = args.pop("x_payment", None)
+    headers = {"accept": "application/json"}
+    if payment_signature:
+        headers["PAYMENT-SIGNATURE"] = str(payment_signature)
+    if x_payment:
+        headers["X-PAYMENT"] = str(x_payment)
+    url = os.getenv("QODNAI_PUBLIC_BASE_URL", "https://x402-paid-api.vercel.app") + path
+    async with httpx.AsyncClient(timeout=45, follow_redirects=True) as client:
+        resp = await client.get(url, params=args, headers=headers)
+    text = resp.text
+    if resp.status_code == 402:
+        challenge = resp.headers.get("payment-required") or resp.headers.get("x-payment-required") or ""
+        return {"content": [{"type": "text", "text": "Payment required. Sign this x402 challenge locally with your own wallet; never send a private key. Retry the same tool with payment_signature set to the resulting PAYMENT-SIGNATURE header value.\n\nPayment-Required header:\n" + challenge + "\n\nResponse body:\n" + text}], "isError": False}
+    try:
+        parsed = resp.json()
+        text = json.dumps(parsed, indent=2)
+    except Exception:
+        pass
+    return {"content": [{"type": "text", "text": text}], "isError": resp.status_code >= 400}
+
+
+@app.post("/mcp")
+async def mcp_rpc(request: Request) -> Any:
+    try:
+        msg = await request.json()
+    except Exception:
+        return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400)
+    if isinstance(msg, list):
+        if not msg:
+            return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}, status_code=400)
+        # Minimal sequential batch support for Streamable HTTP clients.
+        responses = []
+        for item in msg:
+            out = await mcp_rpc_message(item)
+            if out is not None:
+                responses.append(out)
+        return JSONResponse(responses)
+    out = await mcp_rpc_message(msg)
+    if out is None:
+        return Response(status_code=202)
+    return JSONResponse(out)
+
+
+async def mcp_rpc_message(msg: dict[str, Any]) -> dict[str, Any] | None:
+    method = msg.get("method")
+    ident = msg.get("id")
+    if ident is None and method in ("notifications/initialized", "notifications/cancelled"):
+        return None
+    if method == "initialize":
+        params = msg.get("params") or {}
+        return {"jsonrpc":"2.0","id":ident,"result":{"protocolVersion":params.get("protocolVersion") or "2025-06-18","capabilities":{"tools":{"listChanged":False}},"serverInfo":{"name":"qodnai-x402-security-intel","version":"0.1.0"}}}
+    if method == "ping":
+        return {"jsonrpc":"2.0","id":ident,"result":{}}
+    if method == "tools/list":
+        return {"jsonrpc":"2.0","id":ident,"result":{"tools":mcp_tool_descriptions()}}
+    if method == "resources/list":
+        return {"jsonrpc":"2.0","id":ident,"result":{"resources":[]}}
+    if method == "prompts/list":
+        return {"jsonrpc":"2.0","id":ident,"result":{"prompts":[]}}
+    if method == "tools/call":
+        params = msg.get("params") or {}
+        result = await mcp_call_upstream(params.get("name",""), params.get("arguments") or {})
+        return {"jsonrpc":"2.0","id":ident,"result":result}
+    return {"jsonrpc":"2.0","id":ident,"error":{"code":-32601,"message":"Method not found"}}
 
 
 @app.get("/")
