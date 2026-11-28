@@ -209,6 +209,74 @@ routes = {
 
 x402_middleware = payment_middleware(routes, resource_server, sync_facilitator_on_start=True)
 
+X_LAYER_NETWORK = "eip155:196"
+X_LAYER_USDT0 = "0x779ded0c9e1022225f8e0630b35a9b54be713736"
+X_LAYER_PAY_TO = os.getenv("X_LAYER_PAY_TO", "0x9b480Da480Aa44725316131732ef73A38401C5e8")
+X_LAYER_RPC_URL = os.getenv("X_LAYER_RPC_URL", "https://rpc.xlayer.tech")
+X_LAYER_ENABLED = False
+xlayer_payment_middleware = None
+
+
+def xlayer_price(amount: str) -> dict[str, Any]:
+    return {
+        "amount": amount,
+        "asset": X_LAYER_USDT0,
+        "extra": {"name": "USD₮0", "version": "1"},
+    }
+
+
+xlayer_routes = {
+    "GET /okx/intel/token": {
+        "accepts": {"scheme": "exact", "price": xlayer_price("50000"), "network": X_LAYER_NETWORK, "payTo": X_LAYER_PAY_TO},
+        "description": "EVM token market, liquidity, age, volume, transaction, and transparent risk evidence",
+        "mimeType": "application/json",
+    },
+    "GET /okx/security/domain-check": {
+        "accepts": {"scheme": "exact", "price": xlayer_price("10000"), "network": X_LAYER_NETWORK, "payTo": X_LAYER_PAY_TO},
+        "description": "Fast phishing and typosquat domain risk check using transparent lexical and DNS signals",
+        "mimeType": "application/json",
+    },
+    "GET /okx/chain/gas": {
+        "accepts": {"scheme": "exact", "price": xlayer_price("10000"), "network": X_LAYER_NETWORK, "payTo": X_LAYER_PAY_TO},
+        "description": "Base gas oracle with current base and priority fee evidence",
+        "mimeType": "application/json",
+    },
+    "GET /okx/chain/receipt/verify": {
+        "accepts": {"scheme": "exact", "price": xlayer_price("10000"), "network": X_LAYER_NETWORK, "payTo": X_LAYER_PAY_TO},
+        "description": "Verify whether a Base USDC receipt matches expected payer, payee, and amount",
+        "mimeType": "application/json",
+    },
+    "GET /okx/web/extract": {
+        "accepts": {"scheme": "exact", "price": xlayer_price("20000"), "network": X_LAYER_NETWORK, "payTo": X_LAYER_PAY_TO},
+        "description": "Structured extraction from a public webpage using optional CSS selectors plus metadata and text extraction",
+        "mimeType": "application/json",
+    },
+    "GET /okx/intel/crypto": {
+        "accepts": {"scheme": "exact", "price": xlayer_price("50000"), "network": X_LAYER_NETWORK, "payTo": X_LAYER_PAY_TO},
+        "description": "Crypto market snapshot with spot prices, 24h change, market cap, and source timestamp",
+        "mimeType": "application/json",
+    },
+}
+
+if os.getenv("X_LAYER_FACILITATOR_PRIVATE_KEY"):
+    try:
+        from x402 import x402Facilitator
+        from x402.mechanisms.evm.exact.register import register_exact_evm_facilitator
+        from x402.mechanisms.evm.signers import FacilitatorWeb3Signer
+
+        xlayer_signer = FacilitatorWeb3Signer(
+            private_key=os.getenv("X_LAYER_FACILITATOR_PRIVATE_KEY", ""),
+            rpc_url=X_LAYER_RPC_URL,
+            confirmation_timeout_seconds=45,
+        )
+        xlayer_facilitator = x402Facilitator()
+        register_exact_evm_facilitator(xlayer_facilitator, xlayer_signer, networks=X_LAYER_NETWORK)
+        xlayer_resource_server = x402ResourceServer(xlayer_facilitator).register(X_LAYER_NETWORK, ExactEvmScheme())
+        xlayer_payment_middleware = payment_middleware(xlayer_routes, xlayer_resource_server, sync_facilitator_on_start=True)
+        X_LAYER_ENABLED = True
+    except Exception as exc:
+        print("X Layer x402 initialization failed:", type(exc).__name__, str(exc)[:200])
+
 SKYFIRE_ENABLED = os.getenv("SKYFIRE_ENABLED", "true").lower() == "true"
 SKYFIRE_API_KEY = os.getenv("SKYFIRE_API_KEY", "")
 SKYFIRE_API_URL = os.getenv("SKYFIRE_API_URL", "https://api.skyfire.xyz").rstrip("/")
@@ -307,6 +375,10 @@ async def skyfire_paid_call(request: Request, call_next, token: str, amount: str
 async def payment_gate(request: Request, call_next):
     if os.getenv("X402_DISABLE_PAYWALL") == "true":
         return await call_next(request)
+    if request.url.path.startswith("/okx/"):
+        if xlayer_payment_middleware is None:
+            return JSONResponse({"error": "x_layer_payment_not_configured"}, status_code=503)
+        return await xlayer_payment_middleware(request, call_next)
     skyfire_token = request.headers.get("kyapay-token") or request.headers.get("skyfire-pay-id")
     skyfire_amount = skyfire_price_for(request)
     if skyfire_token and skyfire_amount:
@@ -1586,3 +1658,33 @@ async def fiatdock_mcp_rpc(request: Request) -> Any:
 @app.get("/fiatdock/mcp")
 async def fiatdock_mcp_info() -> dict[str, Any]:
     return {"name":"qodnai-fiatdock-services","version":"0.1.0","transport":"streamable-http"}
+
+
+@app.get('/okx/intel/token')
+async def okx_intel_token(address: str = Query(..., min_length=3, max_length=100), chain: str = Query('base', max_length=30)):
+    return await intel_token(address=address, chain=chain)
+
+
+@app.get('/okx/security/domain-check')
+async def okx_security_domain_check(domain: str = Query(..., min_length=3, max_length=253)):
+    return await security_domain_check(domain=domain)
+
+
+@app.get('/okx/chain/gas')
+async def okx_chain_gas(units: str = Query('both', max_length=20)):
+    return await chain_gas(units=units)
+
+
+@app.get('/okx/chain/receipt/verify')
+async def okx_chain_receipt_verify(hash: str = Query(..., min_length=66, max_length=66), payer: str = '', payee: str = '', amount: str = ''):
+    return await chain_receipt_verify(hash=hash, payer=payer, payee=payee, amount=amount)
+
+
+@app.get('/okx/web/extract')
+async def okx_web_extract(url: str = Query(..., min_length=4, max_length=2048), selector: str = Query('', max_length=180)):
+    return await web_extract(url=url, selector=selector)
+
+
+@app.get('/okx/intel/crypto')
+async def okx_intel_crypto(ids: str = Query('bitcoin,ethereum', max_length=300), vs: str = Query('usd', max_length=20)):
+    return await intel_crypto(ids=ids, vs=vs)
