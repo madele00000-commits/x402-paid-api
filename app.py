@@ -83,13 +83,13 @@ routes = {
 
     "GET /weather": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Current weather and short forecast from Open-Meteo for latitude/longitude","mimeType":"application/json","serviceName":"Qodnai Weather","tags":["weather","commodity","data"],"extensions":declare_discovery_extension(input={"latitude":"30.0444","longitude":"31.2357"},input_schema={"type":"object","properties":{"latitude":{"type":"string"},"longitude":{"type":"string"}},"required":["latitude","longitude"]},output=OutputConfig(example={"temperature_c":20,"source":"Open-Meteo"}))},
     "GET /crypto/price": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Low-cost crypto spot price snapshot from CoinGecko public API","mimeType":"application/json","serviceName":"Qodnai Crypto Price","tags":["crypto","price","commodity"],"extensions":declare_discovery_extension(input={"ids":"bitcoin","vs":"usd"},input_schema={"type":"object","properties":{"ids":{"type":"string"},"vs":{"type":"string"}},"required":["ids"]},output=OutputConfig(example={"bitcoin":{"usd":60000}}))},
-    "GET /random": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Cryptographically secure random integer, hex token, or UUID","mimeType":"application/json","serviceName":"Qodnai Secure Random","tags":["random","utility","commodity"],"extensions":declare_discovery_extension(input={"type":"integer","min":"1","max":"100"},input_schema={"type":"object","properties":{"type":{"type":"string"},"min":{"type":"string"},"max":{"type":"string"}}},output=OutputConfig(example={"type":"integer","value":42}))},
-    "GET /time": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Trusted server UTC time, Unix timestamp, and timezone metadata","mimeType":"application/json","serviceName":"Qodnai Time","tags":["time","utility","commodity"],"extensions":declare_discovery_extension(input={},input_schema={"type":"object","properties":{}},output=OutputConfig(example={"unix":1795780000}))},
-    "GET /uuid": {"accepts":{"scheme":"exact","price":UUID_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Generate one RFC-4122 UUIDv4","mimeType":"application/json","serviceName":"Qodnai UUID","tags":["uuid","utility","commodity"],"extensions":declare_discovery_extension(input={},input_schema={"type":"object","properties":{}},output=OutputConfig(example={"uuid":"..."}))},
+    "GET /random": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Cryptographically secure random integer, hex token, or UUID","mimeType":"application/json","serviceName":"Qodnai Secure Random","tags":["random","utility","commodity"],"extensions":declare_discovery_extension(input={"type":"integer","min":"1","max":"100"},input_schema={"type":"object","properties":{"type":{"type":"string"},"min":{"type":"string"},"max":{"type":"string"}}},output=OutputConfig(example={"type":"integer","value":42,"source":"secrets.randbelow"}))},
+    "GET /time": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Trusted server time, Unix timestamp, and timezone metadata with optional IANA timezone conversion","mimeType":"application/json","serviceName":"Qodnai Time","tags":["time","utility","commodity"],"extensions":declare_discovery_extension(input={"timezone":"UTC"},input_schema={"type":"object","properties":{"timezone":{"type":"string"}}},output=OutputConfig(example={"unix":1795780000,"timezone":"UTC"}))},
+    "GET /uuid": {"accepts":{"scheme":"exact","price":UUID_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Generate one RFC-4122 UUIDv4 with optional uppercase formatting","mimeType":"application/json","serviceName":"Qodnai UUID","tags":["uuid","utility","commodity"],"extensions":declare_discovery_extension(input={"uppercase":"false"},input_schema={"type":"object","properties":{"uppercase":{"type":"string"}}},output=OutputConfig(example={"uuid":"5f8f9b1f-4c42-4c9d-ac7f-6dd8a7f6f6cf","version":4}))},
     "GET /webpage/markdown": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Convert a public webpage to clean Markdown-like text with robots.txt permission check and honest source metadata","mimeType":"application/json","serviceName":"Qodnai Webpage Markdown","tags":["scraping","markdown","web"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
     "GET /web/search": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Low-cost web search results using DuckDuckGo through the public Jina Reader rendering layer, with transparent source limits","mimeType":"application/json","serviceName":"Qodnai Web Search","tags":["search","web","scraping"],"extensions":declare_discovery_extension(input={"q":"x402 protocol"},input_schema={"type":"object","properties":{"q":{"type":"string"}},"required":["q"]},output=OutputConfig(example={"query":"x402","results":[]}))},
     "GET /web/extract": {"accepts":{"scheme":"exact","price":EXTRACT_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Structured extraction from a public webpage using optional CSS selectors plus metadata/text extraction","mimeType":"application/json","serviceName":"Qodnai Structured Web Extract","tags":["extraction","scraping","structured-data"],"extensions":declare_discovery_extension(input={"url":"https://example.com","selector":"h1"},input_schema={"type":"object","properties":{"url":{"type":"string"},"selector":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"matches":[]}))},
-    "GET /chain/gas": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"Base gas oracle: current base/priority fees in wei and gwei with transparent public-RPC provenance","mimeType":"application/json","serviceName":"Qodnai Base Gas Oracle","tags":["base","gas","onchain","commodity"],"extensions":declare_discovery_extension(input={},input_schema={"type":"object","properties":{}},output=OutputConfig(example={"chain":"base","gas_price_gwei":0.01}))},
+    "GET /chain/gas": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"Base gas oracle: current base/priority fees in wei and gwei with transparent public-RPC provenance","mimeType":"application/json","serviceName":"Qodnai Base Gas Oracle","tags":["base","gas","onchain","commodity"],"extensions":declare_discovery_extension(input={"units":"both"},input_schema={"type":"object","properties":{"units":{"type":"string"}}},output=OutputConfig(example={"chain":"base","gas_price_gwei":0.01}))},
     "GET /chain/tx/decode": {"accepts":{"scheme":"exact","price":"$0.002","network":NETWORK,"payTo":PAY_TO},"description":"Decode a Base transaction: status, value, selector, ERC-20 transfers, and x402 builder-code attribution when present","mimeType":"application/json","serviceName":"Qodnai Base Transaction Decoder","tags":["base","transaction","decoder","onchain"],"extensions":declare_discovery_extension(input={"hash":"0x..."},input_schema={"type":"object","properties":{"hash":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"hash":"0x...","transfers":[]}))},
     "GET /chain/receipt/verify": {"accepts":{"scheme":"exact","price":"$0.002","network":NETWORK,"payTo":PAY_TO},"description":"Verify whether a Base USDC receipt matches expected payer, payee, and amount using public chain data","mimeType":"application/json","serviceName":"Qodnai Receipt Verify","tags":["base","receipt","x402","verification"],"extensions":declare_discovery_extension(input={"hash":"0x...","payer":"0x...","payee":"0x...","amount":"0.01"},input_schema={"type":"object","properties":{"hash":{"type":"string"},"payer":{"type":"string"},"payee":{"type":"string"},"amount":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"verified":True}))},
     "GET /chain/token": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"EVM token metadata on Base: contract presence, name, symbol, decimals, and total supply","mimeType":"application/json","serviceName":"Qodnai Token Metadata","tags":["base","token","metadata","onchain"],"extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"symbol":"USDC","decimals":6}))},
@@ -183,8 +183,8 @@ routes = {
         "serviceName": "Qodnai Dead Platform Feed",
         "tags": ["agent-market", "blacklist", "payments", "risk"],
         "extensions": declare_discovery_extension(
-            input={},
-            input_schema={"type": "object", "properties": {}},
+            input={"severity": "blacklist"},
+            input_schema={"type": "object", "properties": {"severity": {"type": "string"}}},
             output=OutputConfig(example={"dataset_version": "2026-11-27", "entries": []}),
         ),
     },
@@ -856,14 +856,23 @@ def html_to_markdown(html:str):
  return text.strip()[:20000]
 
 @app.get('/time')
-async def time_endpoint():
+async def time_endpoint(timezone_name:str=Query('UTC',alias='timezone')):
+ from zoneinfo import ZoneInfo,ZoneInfoNotFoundError
  now=datetime.now(timezone.utc)
- return {'utc':now.isoformat(),'unix':int(now.timestamp()),'timezone':'UTC','source':'server clock','accuracy_note':'application server clock; not an authenticated NTP attestation'}
+ try:
+  tz=ZoneInfo(timezone_name)
+ except (ZoneInfoNotFoundError,ValueError):
+  return JSONResponse({'error':'timezone must be a valid IANA timezone name such as UTC or Africa/Cairo'},status_code=400)
+ local=now.astimezone(tz)
+ return {'utc':now.isoformat(),'local':local.isoformat(),'unix':int(now.timestamp()),'timezone':timezone_name,'source':'server clock','accuracy_note':'application server clock; not an authenticated NTP attestation'}
 
 @app.get('/uuid')
-async def uuid_endpoint():
+async def uuid_endpoint(uppercase:str='false'):
  import uuid
- return {'uuid':str(uuid.uuid4()),'version':4,'source':'operating-system cryptographic randomness'}
+ value=str(uuid.uuid4())
+ if uppercase.lower() in ('1','true','yes'):
+  value=value.upper()
+ return {'uuid':value,'version':4,'uppercase':uppercase.lower() in ('1','true','yes'),'source':'operating-system cryptographic randomness'}
 
 @app.get('/random')
 async def random_endpoint(type:str=Query('integer'),min:int=1,max:int=100,bytes:int=Query(16,ge=1,le=64)):
@@ -871,9 +880,9 @@ async def random_endpoint(type:str=Query('integer'),min:int=1,max:int=100,bytes:
  t=type.lower()
  if t=='integer':
   if min>max or max-min>10**12: return JSONResponse({'error':'invalid integer range'},status_code=400)
-  return {'type':'integer','value':secrets.randbelow(max-min+1)+min,'min':min,'max':max,'source':'secrets.randbelow'}
- if t=='hex': return {'type':'hex','value':secrets.token_hex(bytes),'bytes':bytes,'source':'secrets.token_hex'}
- if t=='uuid': return {'type':'uuid','value':str(uuid.uuid4()),'source':'uuid4'}
+  return {'type':'integer','value':secrets.randbelow(max-min+1)+min,'min':min,'max':max,'source':'secrets.randbelow','generated_at':datetime.now(timezone.utc).isoformat()}
+ if t=='hex': return {'type':'hex','value':secrets.token_hex(bytes),'bytes':bytes,'source':'secrets.token_hex','generated_at':datetime.now(timezone.utc).isoformat()}
+ if t=='uuid': return {'type':'uuid','value':str(uuid.uuid4()),'source':'uuid4','generated_at':datetime.now(timezone.utc).isoformat()}
  return JSONResponse({'error':'type must be integer, hex, or uuid'},status_code=400)
 
 @app.get('/weather')
@@ -920,10 +929,19 @@ def abi_string(hexdata: str) -> str | None:
     except Exception: return None
 
 @app.get('/chain/gas')
-async def chain_gas():
+async def chain_gas(units:str='both'):
     try:
         gp=await base_rpc('eth_gasPrice',[]); mp=await base_rpc('eth_maxPriorityFeePerGas',[])
-        return {'chain':'base','rpc':'base-rpc.publicnode.com','gas_price_wei':hexint(gp),'priority_fee_wei':hexint(mp),'gas_price_gwei':hexint(gp)/1e9,'priority_fee_gwei':hexint(mp)/1e9,'retrieved_at':datetime.now(timezone.utc).isoformat()}
+        gas_wei=hexint(gp); priority_wei=hexint(mp)
+        out={'chain':'base','rpc':'base-rpc.publicnode.com','retrieved_at':datetime.now(timezone.utc).isoformat()}
+        if units not in ('wei','gwei','both'):
+            return JSONResponse({'error':'units must be wei, gwei, or both'},status_code=400)
+        if units in ('wei','both'):
+            out.update({'gas_price_wei':gas_wei,'priority_fee_wei':priority_wei})
+        if units in ('gwei','both'):
+            out.update({'gas_price_gwei':gas_wei/1e9,'priority_fee_gwei':priority_wei/1e9})
+        out['units']=units
+        return out
     except Exception as e: return JSONResponse({'error':'gas RPC unavailable','detail':str(e)[:160]},status_code=502)
 
 @app.get('/chain/tx/decode')
@@ -1382,8 +1400,11 @@ DEAD_PLATFORM_ENTRIES = [
 
 
 @app.get("/intel/dead-platforms")
-async def intel_dead_platforms():
-    return {"dataset_version": "2026-11-27", "entries": DEAD_PLATFORM_ENTRIES, "methodology": "Entries require direct platform/API evidence or explicit maintainer/funder statements; aggregator listings alone are never sufficient."}
+async def intel_dead_platforms(severity: str | None = None):
+    entries = DEAD_PLATFORM_ENTRIES
+    if severity:
+        entries = [x for x in entries if x.get("severity") == severity]
+    return {"dataset_version": "2026-11-27", "severity_filter": severity, "entries": entries, "methodology": "Entries require direct platform/API evidence or explicit maintainer/funder statements; aggregator listings alone are never sufficient."}
 
 
 @app.get("/intel/agent-markets")
