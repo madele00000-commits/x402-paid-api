@@ -16,7 +16,7 @@ import httpx
 import jwt
 from fastapi import FastAPI, Query, Request
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from x402 import x402ResourceServer
 from x402.http import HTTPFacilitatorClient
 from x402.http.middleware.fastapi import payment_middleware
@@ -44,8 +44,8 @@ SUMMARIZE_PRICE = os.getenv("SUMMARIZE_PRICE", "$0.15")
 WEBPAGE_PRICE = os.getenv("WEBPAGE_PRICE", "$0.10")
 WALLET_PRICE = os.getenv("WALLET_PRICE", "$0.25")
 DEEP_CONTRACT_PRICE = os.getenv("DEEP_CONTRACT_PRICE", "$0.50")
-MICRO_PRICE = os.getenv("MICRO_PRICE", "$0.01")
-UUID_PRICE = os.getenv("UUID_PRICE", "$0.005")
+MICRO_PRICE = os.getenv("MICRO_PRICE", "$0.001")
+UUID_PRICE = os.getenv("UUID_PRICE", "$0.001")
 EXTRACT_PRICE = os.getenv("EXTRACT_PRICE", "$0.02")
 TOKEN_INTEL_PRICE = os.getenv("TOKEN_INTEL_PRICE", "$0.05")
 
@@ -94,8 +94,8 @@ routes = {
     "GET /chain/token": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"EVM token metadata on Base: contract presence, name, symbol, decimals, and total supply","mimeType":"application/json","serviceName":"Qodnai Token Metadata","tags":["base","token","metadata","onchain"],"extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"symbol":"USDC","decimals":6}))},
     "GET /fx/rate": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"Currency conversion and fiat FX rate from public Frankfurter data","mimeType":"application/json","serviceName":"Qodnai FX Rate","tags":["fx","currency","commodity"],"extensions":declare_discovery_extension(input={"base":"USD","quote":"EUR","amount":"1"},input_schema={"type":"object","properties":{"base":{"type":"string"},"quote":{"type":"string"},"amount":{"type":"string"}},"required":["base","quote"]},output=OutputConfig(example={"rate":0.92}))},
     "GET /security/domain-check": {"accepts":{"scheme":"exact","price":"$0.002","network":NETWORK,"payTo":PAY_TO},"description":"Fast phishing/typosquat domain risk check using transparent lexical and DNS signals","mimeType":"application/json","serviceName":"Qodnai Domain Check","tags":["security","phishing","domain","risk"],"extensions":declare_discovery_extension(input={"domain":"example.com"},input_schema={"type":"object","properties":{"domain":{"type":"string"}},"required":["domain"]},output=OutputConfig(example={"risk_score":10}))},
-    "GET /web/read": {"accepts":{"scheme":"exact","price":"$0.003","network":NETWORK,"payTo":PAY_TO},"description":"Low-cost public webpage reader returning clean Markdown-like text with robots.txt permission check","mimeType":"application/json","serviceName":"Qodnai Web Read","tags":["web","scraping","markdown"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
-    "GET /stock/quote": {"accepts":{"scheme":"exact","price":"$0.005","network":NETWORK,"payTo":PAY_TO},"description":"Low-cost equity quote snapshot from public Stooq CSV data","mimeType":"application/json","serviceName":"Qodnai Equity Quote","tags":["stocks","market-data","commodity"],"extensions":declare_discovery_extension(input={"symbol":"AAPL"},input_schema={"type":"object","properties":{"symbol":{"type":"string"}},"required":["symbol"]},output=OutputConfig(example={"symbol":"AAPL","close":200}))},
+    "GET /web/read": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"Low-cost public webpage reader returning clean Markdown-like text with robots.txt permission check","mimeType":"application/json","serviceName":"Qodnai Web Read","tags":["web","scraping","markdown"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
+    "GET /stock/quote": {"accepts":{"scheme":"exact","price":"$0.002","network":NETWORK,"payTo":PAY_TO},"description":"Low-cost equity quote snapshot from public Yahoo Finance chart data","mimeType":"application/json","serviceName":"Qodnai Equity Quote","tags":["stocks","market-data","commodity"],"extensions":declare_discovery_extension(input={"symbol":"AAPL"},input_schema={"type":"object","properties":{"symbol":{"type":"string"}},"required":["symbol"]},output=OutputConfig(example={"symbol":"AAPL","close":200}))},
     "GET /intel/wallet-risk": {
         "accepts":{"scheme":"exact","price":WALLET_PRICE,"network":NETWORK,"payTo":PAY_TO},
         "description":"Base wallet intelligence and transparent heuristic risk scoring using public RPC plus Blockscout account/token/transaction metadata",
@@ -348,6 +348,40 @@ async def well_known_x402(request: Request) -> dict[str, Any]:
     }
 
 
+@app.get("/llms.txt", response_class=PlainTextResponse)
+async def llms_txt() -> str:
+    lines = [
+        "# Qodnai x402 Security Intelligence API",
+        "",
+        "Pay-per-call machine APIs for agents: security intelligence, Base chain utilities, web extraction, market/reference data, and commodity utilities.",
+        "",
+        "## Payment and discovery",
+        "- x402 exact USDC on Base (eip155:8453); no account or API key.",
+        "- Call a paid endpoint once to receive the live 402 challenge, then retry with the x-payment payload.",
+        "- Machine catalog: /.well-known/x402; OpenAPI contract with per-endpoint x-payment-info: /openapi.json.",
+        "- Skyfire KYAPay tokens are also accepted in the kyapay-token header for paid endpoints.",
+        "",
+        "## Endpoint selection guide",
+    ]
+    for route, config in routes.items():
+        method, path = route.split(" ", 1)
+        price = config["accepts"]["price"]
+        lines.append(f"- {method} {path} — {config.get('description', 'Paid endpoint')} Price {price}.")
+    lines += [
+        "",
+        "## Common first calls",
+        "- Base gas: GET /chain/gas",
+        "- Random integer: GET /random?type=integer&min=1&max=100",
+        "- Token metadata: GET /chain/token?address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "- Webpage reader: GET /web/read?url=https://example.com",
+        "- FX conversion: GET /fx/rate?base=USD&quote=EUR&amount=1",
+        "- Stock quote: GET /stock/quote?symbol=AAPL",
+        "",
+        "Prefer the cheapest commodity endpoint when several look similar. Output examples and query schemas are in the 402 challenge Bazaar extension and in /openapi.json.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 @app.get("/")
 async def root() -> dict[str, Any]:
     return {
@@ -369,6 +403,14 @@ async def root() -> dict[str, Any]:
             "/uuid": {"price": UUID_PRICE},
             "/webpage/markdown": {"price": MICRO_PRICE, "query": "url=https://example.com"},
             "/web/search": {"price": MICRO_PRICE, "query": "q=x402 protocol"},
+            "/chain/gas": {"price": "$0.001"},
+            "/chain/tx/decode": {"price": "$0.002", "query": "hash=0x..."},
+            "/chain/receipt/verify": {"price": "$0.002", "query": "hash=0x...&payer=0x...&payee=0x...&amount=0.01"},
+            "/chain/token": {"price": "$0.001", "query": "address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},
+            "/fx/rate": {"price": "$0.001", "query": "base=USD&quote=EUR&amount=1"},
+            "/security/domain-check": {"price": "$0.002", "query": "domain=example.com"},
+            "/web/read": {"price": "$0.001", "query": "url=https://example.com"},
+            "/stock/quote": {"price": "$0.002", "query": "symbol=AAPL"},
             "/web/extract": {"price": EXTRACT_PRICE, "query": "url=https://example.com&selector=h1"},
             "/intel/wallet-risk": {"price": WALLET_PRICE, "query": "address=0x..."},
             "/scan/contract/deep": {"price": DEEP_CONTRACT_PRICE, "query": "address=0x..."},
