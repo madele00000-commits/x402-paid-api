@@ -1229,16 +1229,21 @@ async def chain_tx_decode(hash:str=Query(...,min_length=66,max_length=66)):
         if not tx: return JSONResponse({'error':'transaction not found'},status_code=404)
         transfers=[]; transfer_topic='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
         for log in (rcpt or {}).get('logs',[]):
-            if log.get('topics',[None])[0]==transfer_topic and len(log.get('topics',[]))>=3:
-                _data=log.get('data') or '0x0'
+            topics=log.get('topics') or []
+            # Only well-formed fungible ERC-20 Transfer events: exactly 3 topics.
+            # NFT (ERC-721) transfers carry 4 topics, unrelated events differ in
+            # topics[0], and malformed/empty-topic logs are skipped entirely.
+            if len(topics)!=3 or topics[0]!=transfer_topic:
+                continue
+            _data=log.get('data') or '0x0'
             _amt=int(_data,16) if len(_data)>2 else 0
-            transfers.append({'token':log.get('address'),'from':'0x'+log['topics'][1][-40:],'to':'0x'+log['topics'][2][-40:],'raw_amount':str(_amt)})
+            transfers.append({'token':log.get('address'),'from':'0x'+topics[1][-40:],'to':'0x'+topics[2][-40:],'raw_amount':str(_amt)})
         try:
             from x402.extensions.builder_code.cbor import parse_builder_code_suffix_from_calldata
             bc=parse_builder_code_suffix_from_calldata(tx.get('input',''))
             attribution={k:v for k,v in {'app':getattr(bc,'a',None),'facilitator':getattr(bc,'w',None),'services':getattr(bc,'s',None)}.items() if v} if bc else None
         except Exception: attribution=None
-        return {'hash':hash,'chain':'base','status':'success' if (rcpt or {}).get('status')=='0x1' else 'failed_or_pending','block':hexint((rcpt or {}).get('blockNumber')),'from':tx.get('from'),'to':tx.get('to'),'value_wei':hexint(tx.get('value')),'input_selector':(tx.get('input') or '')[:10],'transfers':transfers[:30],'builder_attribution':attribution,'source':'public Base RPC'}
+        return {'hash':hash,'chain':'base','status':'success' if (rcpt or {}).get('status')=='0x1' else 'failed_or_pending','block':hexint((rcpt or {}).get('blockNumber')),'from':tx.get('from'),'to':tx.get('to'),'value_wei':hexint(tx.get('value')),'input_selector':(tx.get('input') or '')[:10],'transfers':transfers[:30],'transfers_full':transfers,'builder_attribution':attribution,'source':'public Base RPC'}
     except Exception as e: return JSONResponse({'error':'transaction decode failed','detail':str(e)[:160]},status_code=502)
 
 @app.get('/chain/receipt/verify')
@@ -1251,17 +1256,23 @@ async def chain_receipt_verify(hash:str=Query(...,min_length=66,max_length=66),p
         try: detail=_json.loads(decoded.body.decode()).get('error','lookup failed')
         except Exception: detail='receipt lookup failed'
         return {'hash':hash,'valid':False,'verified':False,'reason':detail,'transfers_checked':0,'results':[],'note':'verdict delivered for lookup outcome; valid=false means no matching payment receipt was confirmed on-chain'}
+    USDC='0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+    if decoded.get('status')!='success':
+        return {'hash':hash,'valid':False,'verified':False,'reason':'transaction is not in a successful state on-chain','transfers_checked':0,'results':[],'note':'receipt verdicts require a confirmed successful transaction'}
     checks=[]; matches=[]
-    for t in decoded.get('transfers',[]):
+    for t in decoded.get('transfers_full') or decoded.get('transfers',[]):
         ok=True; detail={}
         if payer: detail['payer']=t['from'].lower()==payer.lower(); ok &= detail['payer']
         if payee: detail['payee']=t['to'].lower()==payee.lower(); ok &= detail['payee']
         if amount:
-            try: detail['amount']=int(t['raw_amount'])==int(Decimal(amount)*(10**6)); ok &= detail['amount']
-            except Exception: detail['amount']=False; ok=False
+            if str(t.get('token','')).lower()!=USDC:
+                detail['amount']=False; detail['token_contract']='not USDC'; ok=False
+            else:
+                try: detail['amount']=int(t['raw_amount'])==int(Decimal(amount)*(10**6)); ok &= detail['amount']
+                except Exception: detail['amount']=False; ok=False
         checks.append({'transfer':t,'checks':detail,'matches':ok}); matches.append(ok)
     verdict=any(matches) if (payer or payee or amount) else bool(decoded.get('transfers'))
-    return {'hash':hash,'valid':verdict,'verified':verdict,'transfers_checked':len(checks),'results':checks,'note':'amount is interpreted as USDC with 6 decimals; token contract not restricted unless raw transfer list is inspected. valid=true means at least one on-chain transfer matches all supplied criteria'}
+    return {'hash':hash,'valid':verdict,'verified':verdict,'transfers_checked':len(checks),'results':checks,'note':'amount is interpreted as USDC (contract 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913) with 6 decimals and only USDC-contract transfers can satisfy amount criteria. valid=true means at least one on-chain transfer in the successful transaction matches all supplied criteria'}
 
 @app.get('/chain/token')
 async def chain_token(address:str=Query(...,min_length=42,max_length=42)):
