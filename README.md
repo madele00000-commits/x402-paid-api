@@ -1,9 +1,11 @@
 # Qodnai x402 Security Intelligence API
 
-Two x402-paid endpoints:
+Dozens of x402-paid endpoints (30 discovery resources). Example entry points:
 
 - `GET /scan/headers?url=https://example.com` — $0.01 passive security configuration scan.
 - `GET /intel/agent-markets` — $0.05 verified agent-market payout intelligence dataset.
+
+Live machine catalog with exact per-endpoint prices: `/.well-known/x402` and `/openapi.json` on the production deployment; `llms.txt` is generated from the same constants as the payment envelopes.
 
 ## Environment
 
@@ -53,6 +55,15 @@ Current production catalog:
 | `GET /webpage/markdown` | $0.001 | Robots-aware public webpage-to-Markdown conversion |
 | `GET /web/search` | $0.001 | Low-cost DuckDuckGo/Jina-rendered web search results |
 | `GET /web/extract` | $0.002 | Robots-aware structured extraction with optional CSS selector |
+| `GET /chain/gas` | $0.01 | Base gas oracle: base/priority fees with public-RPC provenance |
+| `GET /chain/tx/decode` | $0.002 | Decode a Base transaction: status, value, selector, ERC-20 transfers |
+| `GET /chain/receipt/verify` | $0.01 | Verify a Base USDC receipt against payer, payee and amount |
+| `GET /chain/token` | $0.001 | EVM token metadata on Base: name, symbol, decimals, supply |
+| `GET /fx/rate` | $0.001 | Fiat FX conversion from public Frankfurter data |
+| `GET /security/domain-check` | $0.005 | Fast phishing/typosquat domain risk check |
+| `GET /web/read` | $0.001 | Robots-aware public webpage reader |
+| `GET /stock/quote` | $0.002 | Equity quote snapshot from public Yahoo Finance data |
+| `GET /intel/token` | $0.01 | Token liquidity/market intelligence from public DexScreener data |
 | `GET /intel/wallet-risk` | $0.01 | Base wallet intelligence and transparent heuristic risk scoring |
 | `GET /scan/contract/deep` | $0.05 | Premium Base contract bytecode/indexer intelligence |
 | `GET /intel/crypto` | $0.001 | CoinGecko crypto market snapshot with transparent public-source labeling |
