@@ -2,8 +2,8 @@
 
 Two x402-paid endpoints:
 
-- `GET /scan/headers?url=https://example.com` — $0.25 passive security configuration scan.
-- `GET /intel/agent-markets` — $0.50 verified agent-market payout intelligence dataset.
+- `GET /scan/headers?url=https://example.com` — $0.01 passive security configuration scan.
+- `GET /intel/agent-markets` — $0.05 verified agent-market payout intelligence dataset.
 
 ## Environment
 
@@ -40,27 +40,27 @@ Current production catalog:
 | Endpoint | Price | Purpose |
 |---|---:|---|
 | `GET /scan/headers/free` | Free | Shallow discovery scan: status and core security-header score only |
-| `GET /scan/headers` | $0.25 | Full passive header/TLS/cookie/fingerprint/exposed-file metadata scan |
-| `GET /scan/url-reputation` | $0.20 | Transparent heuristic phishing/typosquat/redirect risk review |
-| `GET /scan/domain` | $0.35 | Passive DNS, redirect, TLS, metadata-file, and infrastructure recon |
-| `GET /scan/contract` | $0.35 | Base EVM bytecode existence/proxy/opcode sanity check |
-| `GET /intel/dead-platforms` | $0.10 | Machine-readable dead/cancelled/high-risk agent-platform feed |
-| `GET /weather` | $0.01 | Current weather/short forecast; Open-Meteo primary with transparent wttr.in fallback |
-| `GET /crypto/price` | $0.01 | Low-cost CoinGecko crypto spot prices |
-| `GET /random` | $0.01 | Cryptographically secure integer/hex/UUID randomness |
-| `GET /time` | $0.01 | UTC server time and Unix timestamp |
-| `GET /uuid` | $0.005 | UUIDv4 generation |
-| `GET /webpage/markdown` | $0.01 | Robots-aware public webpage-to-Markdown conversion |
-| `GET /web/search` | $0.01 | Low-cost DuckDuckGo/Jina-rendered web search results |
-| `GET /web/extract` | $0.02 | Robots-aware structured extraction with optional CSS selector |
-| `GET /intel/wallet-risk` | $0.25 | Base wallet intelligence and transparent heuristic risk scoring |
-| `GET /scan/contract/deep` | $0.50 | Premium Base contract bytecode/indexer intelligence |
-| `GET /intel/crypto` | $0.05 | CoinGecko crypto market snapshot with transparent public-source labeling |
-| `GET /intel/github-repo` | $0.15 | GitHub repository health/maintenance report |
-| `GET /intel/webpage` | $0.10 | Structured public webpage metadata/text snapshot |
-| `POST /text/summarize` | $0.15 | Deterministic extractive Arabic/English summarization, explicitly non-LLM |
-| `POST /code/review-lite` | $0.20 | Deterministic lightweight source-code security pattern review |
-| `GET /intel/agent-markets` | $0.50 | Broader verified agent-market research dataset |
+| `GET /scan/headers` | $0.01 | Full passive header/TLS/cookie/fingerprint/exposed-file metadata scan |
+| `GET /scan/url-reputation` | $0.005 | Transparent heuristic phishing/typosquat/redirect risk review |
+| `GET /scan/domain` | $0.005 | Passive DNS, redirect, TLS, metadata-file, and infrastructure recon |
+| `GET /scan/contract` | $0.01 | Base EVM bytecode existence/proxy/opcode sanity check |
+| `GET /intel/dead-platforms` | $0.005 | Machine-readable dead/cancelled/high-risk agent-platform feed |
+| `GET /weather` | $0.001 | Current weather/short forecast; Open-Meteo primary with transparent wttr.in fallback |
+| `GET /crypto/price` | $0.001 | Low-cost CoinGecko crypto spot prices |
+| `GET /random` | $0.001 | Cryptographically secure integer/hex/UUID randomness |
+| `GET /time` | $0.001 | UTC server time and Unix timestamp |
+| `GET /uuid` | $0.001 | UUIDv4 generation |
+| `GET /webpage/markdown` | $0.001 | Robots-aware public webpage-to-Markdown conversion |
+| `GET /web/search` | $0.001 | Low-cost DuckDuckGo/Jina-rendered web search results |
+| `GET /web/extract` | $0.002 | Robots-aware structured extraction with optional CSS selector |
+| `GET /intel/wallet-risk` | $0.01 | Base wallet intelligence and transparent heuristic risk scoring |
+| `GET /scan/contract/deep` | $0.05 | Premium Base contract bytecode/indexer intelligence |
+| `GET /intel/crypto` | $0.001 | CoinGecko crypto market snapshot with transparent public-source labeling |
+| `GET /intel/github-repo` | $0.002 | GitHub repository health/maintenance report |
+| `GET /intel/webpage` | $0.001 | Structured public webpage metadata/text snapshot |
+| `POST /text/summarize` | $0.005 | Deterministic extractive Arabic/English summarization, explicitly non-LLM |
+| `POST /code/review-lite` | $0.01 | Deterministic lightweight source-code security pattern review |
+| `GET /intel/agent-markets` | $0.05 | Broader verified agent-market research dataset |
 
 
 Demand evidence used for expansion (x402-list.com public traction data, 2026-11-27): Finance led measured 30d volume (~$229.9k, heavily concentrated in Laso Finance); AI followed (~$25.3k volume, 543k transactions); Data had ~$4.2k volume and the largest broad transaction base (614k transactions); Blockchain ~$2.7k; Verification ~$0.9k. This is why the catalog prioritizes market/data/research/security-verification endpoints that can be served honestly at zero marginal cost.

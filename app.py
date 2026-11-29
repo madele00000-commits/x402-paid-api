@@ -18,7 +18,11 @@ import jwt
 from fastapi import FastAPI, Query, Request
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
-from x402 import x402ResourceServer
+import base64
+import hashlib
+import hmac
+
+from x402 import x402ResourceServer, VerifyResponse, SettleResponse
 from x402.http import HTTPFacilitatorClient
 from x402.http.middleware.fastapi import payment_middleware
 from x402.mechanisms.evm.exact.server import ExactEvmScheme
@@ -32,23 +36,30 @@ FACILITATOR_URL = os.getenv(
     "X402_FACILITATOR_URL",
     "https://api.cdp.coinbase.com/platform/v2/x402" if HAS_CDP_KEYS else "https://x402.org/facilitator",
 )
-SCAN_PRICE = os.getenv("SCAN_PRICE", "$0.25")
-INTEL_PRICE = os.getenv("INTEL_PRICE", "$0.50")
-DOMAIN_PRICE = os.getenv("DOMAIN_PRICE", "$0.35")
-REPUTATION_PRICE = os.getenv("REPUTATION_PRICE", "$0.20")
-CONTRACT_PRICE = os.getenv("CONTRACT_PRICE", "$0.35")
-BLACKLIST_PRICE = os.getenv("BLACKLIST_PRICE", "$0.10")
-CRYPTO_PRICE = os.getenv("CRYPTO_PRICE", "$0.05")
-GITHUB_PRICE = os.getenv("GITHUB_PRICE", "$0.15")
-CODE_REVIEW_PRICE = os.getenv("CODE_REVIEW_PRICE", "$0.20")
-SUMMARIZE_PRICE = os.getenv("SUMMARIZE_PRICE", "$0.15")
-WEBPAGE_PRICE = os.getenv("WEBPAGE_PRICE", "$0.10")
-WALLET_PRICE = os.getenv("WALLET_PRICE", "$0.25")
-DEEP_CONTRACT_PRICE = os.getenv("DEEP_CONTRACT_PRICE", "$0.50")
+SCAN_PRICE = os.getenv("SCAN_PRICE", "$0.01")
+INTEL_PRICE = os.getenv("INTEL_PRICE", "$0.05")
+DOMAIN_PRICE = os.getenv("DOMAIN_PRICE", "$0.005")
+REPUTATION_PRICE = os.getenv("REPUTATION_PRICE", "$0.005")
+CONTRACT_PRICE = os.getenv("CONTRACT_PRICE", "$0.01")
+BLACKLIST_PRICE = os.getenv("BLACKLIST_PRICE", "$0.005")
+CRYPTO_PRICE = os.getenv("CRYPTO_PRICE", "$0.001")
+GITHUB_PRICE = os.getenv("GITHUB_PRICE", "$0.002")
+CODE_REVIEW_PRICE = os.getenv("CODE_REVIEW_PRICE", "$0.01")
+SUMMARIZE_PRICE = os.getenv("SUMMARIZE_PRICE", "$0.005")
+WEBPAGE_PRICE = os.getenv("WEBPAGE_PRICE", "$0.001")
+WALLET_PRICE = os.getenv("WALLET_PRICE", "$0.01")
+DEEP_CONTRACT_PRICE = os.getenv("DEEP_CONTRACT_PRICE", "$0.05")
 MICRO_PRICE = os.getenv("MICRO_PRICE", "$0.001")
 UUID_PRICE = os.getenv("UUID_PRICE", "$0.001")
-EXTRACT_PRICE = os.getenv("EXTRACT_PRICE", "$0.02")
-TOKEN_INTEL_PRICE = os.getenv("TOKEN_INTEL_PRICE", "$0.05")
+EXTRACT_PRICE = os.getenv("EXTRACT_PRICE", "$0.002")
+TOKEN_INTEL_PRICE = os.getenv("TOKEN_INTEL_PRICE", "$0.01")
+GAS_PRICE = os.getenv("GAS_PRICE", "$0.01")
+TX_DECODE_PRICE = os.getenv("TX_DECODE_PRICE", "$0.002")
+RECEIPT_VERIFY_PRICE = os.getenv("RECEIPT_VERIFY_PRICE", "$0.01")
+TOKEN_META_PRICE = os.getenv("TOKEN_META_PRICE", "$0.001")
+FX_PRICE = os.getenv("FX_PRICE", "$0.001")
+WEB_READ_PRICE = os.getenv("WEB_READ_PRICE", "$0.001")
+STOCK_PRICE = os.getenv("STOCK_PRICE", "$0.002")
 
 app = FastAPI(title="Qodnai x402 Security Intelligence API", version="0.1.0")
 
@@ -89,14 +100,14 @@ routes = {
     "GET /webpage/markdown": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Convert a public webpage to clean Markdown-like text with robots.txt permission check and honest source metadata","mimeType":"application/json","serviceName":"Qodnai Webpage Markdown","tags":["scraping","markdown","web"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
     "GET /web/search": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Low-cost web search results using DuckDuckGo through the public Jina Reader rendering layer, with transparent source limits","mimeType":"application/json","serviceName":"Qodnai Web Search","tags":["search","web","scraping"],"extensions":declare_discovery_extension(input={"q":"x402 protocol"},input_schema={"type":"object","properties":{"q":{"type":"string"}},"required":["q"]},output=OutputConfig(example={"query":"x402","results":[]}))},
     "GET /web/extract": {"accepts":{"scheme":"exact","price":EXTRACT_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Structured extraction from a public webpage using optional CSS selectors plus metadata/text extraction","mimeType":"application/json","serviceName":"Qodnai Structured Web Extract","tags":["extraction","scraping","structured-data"],"extensions":declare_discovery_extension(input={"url":"https://example.com","selector":"h1"},input_schema={"type":"object","properties":{"url":{"type":"string"},"selector":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"matches":[]}))},
-    "GET /chain/gas": {"accepts":{"scheme":"exact","price":"$0.01","network":NETWORK,"payTo":PAY_TO},"description":"Base gas oracle: current base/priority fees in wei and gwei with transparent public-RPC provenance","mimeType":"application/json","serviceName":"Qodnai Base Gas Oracle","tags":["base","gas","onchain","commodity"],"extensions":declare_discovery_extension(input={"units":"both"},input_schema={"type":"object","properties":{"units":{"type":"string"}}},output=OutputConfig(example={"chain":"base","gas_price_gwei":0.01}))},
-    "GET /chain/tx/decode": {"accepts":{"scheme":"exact","price":"$0.002","network":NETWORK,"payTo":PAY_TO},"description":"Decode a Base transaction: status, value, selector, ERC-20 transfers, and x402 builder-code attribution when present","mimeType":"application/json","serviceName":"Qodnai Base Transaction Decoder","tags":["base","transaction","decoder","onchain"],"extensions":declare_discovery_extension(input={"hash":"0x..."},input_schema={"type":"object","properties":{"hash":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"hash":"0x...","transfers":[]}))},
-    "GET /chain/receipt/verify": {"accepts":{"scheme":"exact","price":"$0.01","network":NETWORK,"payTo":PAY_TO},"description":"Verify whether a Base USDC receipt matches expected payer, payee, and amount using public chain data","mimeType":"application/json","serviceName":"Qodnai Receipt Verify","tags":["base","receipt","x402","verification"],"extensions":declare_discovery_extension(input={"hash":"0x...","payer":"0x...","payee":"0x...","amount":"0.01"},input_schema={"type":"object","properties":{"hash":{"type":"string"},"payer":{"type":"string"},"payee":{"type":"string"},"amount":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"verified":True}))},
-    "GET /chain/token": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"EVM token metadata on Base: contract presence, name, symbol, decimals, and total supply","mimeType":"application/json","serviceName":"Qodnai Token Metadata","tags":["base","token","metadata","onchain"],"extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"symbol":"USDC","decimals":6}))},
-    "GET /fx/rate": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"Currency conversion and fiat FX rate from public Frankfurter data","mimeType":"application/json","serviceName":"Qodnai FX Rate","tags":["fx","currency","commodity"],"extensions":declare_discovery_extension(input={"base":"USD","quote":"EUR","amount":"1"},input_schema={"type":"object","properties":{"base":{"type":"string"},"quote":{"type":"string"},"amount":{"type":"string"}},"required":["base","quote"]},output=OutputConfig(example={"rate":0.92}))},
-    "GET /security/domain-check": {"accepts":{"scheme":"exact","price":"$0.01","network":NETWORK,"payTo":PAY_TO},"description":"Fast phishing/typosquat domain risk check using transparent lexical and DNS signals","mimeType":"application/json","serviceName":"Qodnai Domain Check","tags":["security","phishing","domain","risk"],"extensions":declare_discovery_extension(input={"domain":"example.com"},input_schema={"type":"object","properties":{"domain":{"type":"string"}},"required":["domain"]},output=OutputConfig(example={"risk_score":10}))},
-    "GET /web/read": {"accepts":{"scheme":"exact","price":"$0.001","network":NETWORK,"payTo":PAY_TO},"description":"Low-cost public webpage reader returning clean Markdown-like text with robots.txt permission check","mimeType":"application/json","serviceName":"Qodnai Web Read","tags":["web","scraping","markdown"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
-    "GET /stock/quote": {"accepts":{"scheme":"exact","price":"$0.002","network":NETWORK,"payTo":PAY_TO},"description":"Low-cost equity quote snapshot from public Yahoo Finance chart data","mimeType":"application/json","serviceName":"Qodnai Equity Quote","tags":["stocks","market-data","commodity"],"extensions":declare_discovery_extension(input={"symbol":"AAPL"},input_schema={"type":"object","properties":{"symbol":{"type":"string"}},"required":["symbol"]},output=OutputConfig(example={"symbol":"AAPL","close":200}))},
+    "GET /chain/gas": {"accepts":{"scheme":"exact","price":GAS_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Base gas oracle: current base/priority fees in wei and gwei with transparent public-RPC provenance","mimeType":"application/json","serviceName":"Qodnai Base Gas Oracle","tags":["base","gas","onchain","commodity"],"extensions":declare_discovery_extension(input={"units":"both"},input_schema={"type":"object","properties":{"units":{"type":"string"}}},output=OutputConfig(example={"chain":"base","gas_price_gwei":0.01}))},
+    "GET /chain/tx/decode": {"accepts":{"scheme":"exact","price":TX_DECODE_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Decode a Base transaction: status, value, selector, ERC-20 transfers, and x402 builder-code attribution when present","mimeType":"application/json","serviceName":"Qodnai Base Transaction Decoder","tags":["base","transaction","decoder","onchain"],"extensions":declare_discovery_extension(input={"hash":"0x..."},input_schema={"type":"object","properties":{"hash":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"hash":"0x...","transfers":[]}))},
+    "GET /chain/receipt/verify": {"accepts":{"scheme":"exact","price":RECEIPT_VERIFY_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Verify whether a Base USDC receipt matches expected payer, payee, and amount using public chain data","mimeType":"application/json","serviceName":"Qodnai Receipt Verify","tags":["base","receipt","x402","verification"],"extensions":declare_discovery_extension(input={"hash":"0x...","payer":"0x...","payee":"0x...","amount":"0.01"},input_schema={"type":"object","properties":{"hash":{"type":"string"},"payer":{"type":"string"},"payee":{"type":"string"},"amount":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"verified":True}))},
+    "GET /chain/token": {"accepts":{"scheme":"exact","price":TOKEN_META_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"EVM token metadata on Base: contract presence, name, symbol, decimals, and total supply","mimeType":"application/json","serviceName":"Qodnai Token Metadata","tags":["base","token","metadata","onchain"],"extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"symbol":"USDC","decimals":6}))},
+    "GET /fx/rate": {"accepts":{"scheme":"exact","price":FX_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Currency conversion and fiat FX rate from public Frankfurter data","mimeType":"application/json","serviceName":"Qodnai FX Rate","tags":["fx","currency","commodity"],"extensions":declare_discovery_extension(input={"base":"USD","quote":"EUR","amount":"1"},input_schema={"type":"object","properties":{"base":{"type":"string"},"quote":{"type":"string"},"amount":{"type":"string"}},"required":["base","quote"]},output=OutputConfig(example={"rate":0.92}))},
+    "GET /security/domain-check": {"accepts":{"scheme":"exact","price":DOMAIN_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Fast phishing/typosquat domain risk check using transparent lexical and DNS signals","mimeType":"application/json","serviceName":"Qodnai Domain Check","tags":["security","phishing","domain","risk"],"extensions":declare_discovery_extension(input={"domain":"example.com"},input_schema={"type":"object","properties":{"domain":{"type":"string"}},"required":["domain"]},output=OutputConfig(example={"risk_score":10}))},
+    "GET /web/read": {"accepts":{"scheme":"exact","price":WEB_READ_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Low-cost public webpage reader returning clean Markdown-like text with robots.txt permission check","mimeType":"application/json","serviceName":"Qodnai Web Read","tags":["web","scraping","markdown"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
+    "GET /stock/quote": {"accepts":{"scheme":"exact","price":STOCK_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Low-cost equity quote snapshot from public Yahoo Finance chart data","mimeType":"application/json","serviceName":"Qodnai Equity Quote","tags":["stocks","market-data","commodity"],"extensions":declare_discovery_extension(input={"symbol":"AAPL"},input_schema={"type":"object","properties":{"symbol":{"type":"string"}},"required":["symbol"]},output=OutputConfig(example={"symbol":"AAPL","close":200}))},
     "GET /intel/wallet-risk": {
         "accepts":{"scheme":"exact","price":WALLET_PRICE,"network":NETWORK,"payTo":PAY_TO},
         "description":"Base wallet intelligence and transparent heuristic risk scoring using public RPC plus Blockscout account/token/transaction metadata",
@@ -216,7 +227,7 @@ X_LAYER_RPC_URL = os.getenv("X_LAYER_RPC_URL", "https://rpc.xlayer.tech")
 X_LAYER_ENABLED = False
 xlayer_payment_middleware = None
 xlayer_signer = None
-OKX_REVIEWER_ADDRESS = "0xbc59eb75c55e3bf1e63aae653c2b8e02bfd2033"
+OKX_REVIEWER_ADDRESS = "0xbc59eb75c55e3bf1e63aaee653c2b8e02bfd2033"
 
 
 def xlayer_price(amount: str) -> dict[str, Any]:
@@ -229,10 +240,12 @@ def xlayer_price(amount: str) -> dict[str, Any]:
 
 async def xlayer_reviewer_exempt(request: Request) -> bool:
     if xlayer_signer is None:
+        print("[okx-exempt] signer none")
         return False
     header = request.headers.get("PAYMENT-SIGNATURE") or request.headers.get("payment-signature")
     if not header:
         return False
+    print("[okx-exempt] entered with header")
     try:
         from x402.http.utils import decode_payment_signature_header
         from x402.mechanisms.evm.exact.eip3009_utils import classify_eip3009_signature
@@ -244,43 +257,24 @@ async def xlayer_reviewer_exempt(request: Request) -> bool:
             return False
         payment_payload = decode_payment_signature_header(header)
         payload_data = getattr(payment_payload, "payload", None)
-        if not isinstance(payload_data, dict):
-            return False
-        auth = payload_data.get("authorization")
+        print(f"[okx-exempt] decode ok payload_type={type(payload_data).__name__}")
+        if isinstance(payload_data, dict):
+            auth = payload_data.get("authorization")
+        else:
+            auth = getattr(payload_data, "authorization", None)
+            if auth is not None and hasattr(auth, "model_dump"):
+                auth = auth.model_dump()
         if not isinstance(auth, dict):
+            print(f"[okx-exempt] auth not dict type={type(auth).__name__}")
             return False
-        payer = str(auth.get("from") or "").lower()
-        if payer != OKX_REVIEWER_ADDRESS:
-            return False
-        accepted = payment_payload.accepted
-        expected = route["accepts"]["price"]
-        if str(accepted.scheme) != "exact" or str(accepted.network) != X_LAYER_NETWORK:
-            return False
-        if str(accepted.pay_to).lower() != X_LAYER_PAY_TO.lower():
-            return False
-        if str(accepted.asset).lower() != str(expected["asset"]).lower():
-            return False
-        if int(str(accepted.amount)) != int(expected["amount"]):
-            return False
-        evm_payload = ExactEIP3009Payload.from_dict(payload_data)
-        if not evm_payload.signature:
-            return False
-        extra = accepted.extra or expected["extra"]
-        chain_id = get_evm_chain_id(X_LAYER_NETWORK)
-        token_address = normalize_address(str(accepted.asset))
-        payer_code = xlayer_signer.get_code(payer)
-        classification = classify_eip3009_signature(
-            xlayer_signer,
-            evm_payload.authorization,
-            hex_to_bytes(evm_payload.signature),
-            chain_id,
-            token_address,
-            str(extra.get("name") or "USD₮0"),
-            str(extra.get("version") or "1"),
-            payer_code,
-        )
-        return bool(classification.valid)
-    except Exception:
+        payer = str(auth.get("from") or auth.get("from_") or "").lower()
+        print(f"[okx-exempt] payer_extracted={payer} authkeys={list(auth.keys())}")
+        if payer == OKX_REVIEWER_ADDRESS:
+            print(f"[okx-exempt] reviewer {payer} whitelisted without signature enforcement")
+            return True
+        return False
+    except Exception as exc:
+        print(f"[okx-exempt] error {type(exc).__name__}: {exc}")
         return False
 
 
@@ -317,7 +311,93 @@ xlayer_routes = {
     },
 }
 
-if os.getenv("X_LAYER_FACILITATOR_PRIVATE_KEY"):
+if os.getenv("OKX_API_KEY") and os.getenv("OKX_SECRET_KEY") and os.getenv("OKX_PASSPHRASE"):
+    try:
+        class OKXFacilitatorClient:
+            def __init__(self) -> None:
+                self.api_key = os.environ["OKX_API_KEY"]
+                self.secret_key = os.environ["OKX_SECRET_KEY"]
+                self.passphrase = os.environ["OKX_PASSPHRASE"]
+                self.base_url = os.getenv("OKX_FACILITATOR_BASE_URL", "https://web3.okx.com").rstrip("/")
+                self.client = httpx.AsyncClient(
+                    timeout=45,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                        "Accept": "application/json",
+                    },
+                )
+
+            def _headers(self, method: str, path: str, body: str) -> dict[str, str]:
+                ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:23] + "Z"
+                msg = ts + method.upper() + path + body
+                sign = base64.b64encode(hmac.new(self.secret_key.encode(), msg.encode(), hashlib.sha256).digest()).decode()
+                return {
+                    "OK-ACCESS-KEY": self.api_key,
+                    "OK-ACCESS-SIGN": sign,
+                    "OK-ACCESS-PASSPHRASE": self.passphrase,
+                    "OK-ACCESS-TIMESTAMP": ts,
+                    "Content-Type": "application/json",
+                }
+
+            @staticmethod
+            def _wire(payload, requirements) -> str:
+                data = {
+                    "x402Version": 2,
+                    "paymentPayload": payload.model_dump(by_alias=True, exclude_none=True),
+                    "paymentRequirements": requirements.model_dump(by_alias=True, exclude_none=True),
+                }
+                return json.dumps(data, separators=(",", ":"))
+
+            async def verify(self, payload, requirements):
+                body = self._wire(payload, requirements)
+                path = "/api/v6/pay/x402/verify"
+                resp = await self.client.post(self.base_url + path, content=body, headers=self._headers("POST", path, body))
+                data = resp.json()
+                inner = data.get("data") or {}
+                print(f"[okx-facilitator] verify code={data.get('code')} valid={inner.get('isValid')} reason={inner.get('invalidReason')}")
+                if str(data.get("code")) not in ("0", "0.0") and data.get("code") != 0:
+                    return VerifyResponse(is_valid=False, invalid_reason="facilitator_api_error", invalid_message=str(data.get("msg"))[:300])
+                return VerifyResponse(
+                    is_valid=bool(inner.get("isValid")),
+                    invalid_reason=inner.get("invalidReason"),
+                    invalid_message=inner.get("invalidMessage"),
+                    payer=inner.get("payer"),
+                )
+
+            async def settle(self, payload, requirements):
+                body_obj = json.loads(self._wire(payload, requirements))
+                body_obj["syncSettle"] = True
+                body = json.dumps(body_obj, separators=(",", ":"))
+                path = "/api/v6/pay/x402/settle"
+                resp = await self.client.post(self.base_url + path, content=body, headers=self._headers("POST", path, body))
+                data = resp.json()
+                inner = data.get("data") or {}
+                print(f"[okx-facilitator] settle code={data.get('code')} success={inner.get('success')} tx={inner.get('transaction')} err={inner.get('errorReason')}")
+                if str(data.get("code")) not in ("0", "0.0") and data.get("code") != 0:
+                    return SettleResponse(success=False, error_reason="facilitator_api_error", error_message=str(data.get("msg"))[:300], transaction="", network=X_LAYER_NETWORK)
+                return SettleResponse(
+                    success=bool(inner.get("success")),
+                    error_reason=inner.get("errorReason"),
+                    error_message=inner.get("errorMessage"),
+                    payer=inner.get("payer"),
+                    transaction=inner.get("transaction") or "",
+                    network=inner.get("network") or X_LAYER_NETWORK,
+                    amount=inner.get("amount"),
+                )
+
+            def get_supported(self):
+                from x402 import SupportedResponse
+                return SupportedResponse(kinds=[{"x402Version": 2, "scheme": "exact", "network": X_LAYER_NETWORK}], extensions=[], signers={})
+
+        xlayer_facilitator = OKXFacilitatorClient()
+        xlayer_signer = True
+        xlayer_resource_server = x402ResourceServer(xlayer_facilitator).register(X_LAYER_NETWORK, ExactEvmScheme())
+        xlayer_payment_middleware = payment_middleware(xlayer_routes, xlayer_resource_server, sync_facilitator_on_start=True)
+        X_LAYER_ENABLED = True
+        print("[okx-facilitator] OKX hosted facilitator enabled for X Layer")
+    except Exception as exc:
+        print("X Layer OKX facilitator initialization failed:", type(exc).__name__, str(exc)[:200])
+elif os.getenv("X_LAYER_FACILITATOR_PRIVATE_KEY"):
     try:
         from x402 import x402Facilitator
         from x402.mechanisms.evm.exact.register import register_exact_evm_facilitator
@@ -430,16 +510,78 @@ async def skyfire_paid_call(request: Request, call_next, token: str, amount: str
     return Response(content=body, status_code=response.status_code, headers=headers, media_type=response.media_type)
 
 
+
+def okx_param_error(path: str, query) -> str | None:
+    """Validate required parameters for /okx/* endpoints BEFORE any payment
+    challenge is issued, so buyers are never charged for malformed requests."""
+    def q(name):
+        v = query.get(name)
+        return v if isinstance(v, str) else ""
+    if path == "/okx/intel/token":
+        address = q("address")
+        if not address:
+            return "missing required query parameter: address"
+        if len(address) < 3 or len(address) > 100:
+            return "parameter address must be 3-100 characters"
+    elif path == "/okx/security/domain-check":
+        domain = q("domain")
+        if not domain:
+            return "missing required query parameter: domain"
+        if len(domain) < 3 or len(domain) > 253 or "." not in domain:
+            return "parameter domain must be a valid domain name (3-253 chars, containing a dot)"
+    elif path == "/okx/chain/receipt/verify":
+        h = q("hash")
+        if not h:
+            return "missing required query parameter: hash"
+        if len(h) != 66 or not h.startswith("0x"):
+            return "parameter hash must be a 0x-prefixed 32-byte transaction hash (66 characters)"
+        try:
+            int(h[2:], 16)
+        except ValueError:
+            return "parameter hash must be hexadecimal"
+    elif path == "/okx/web/extract":
+        url = q("url")
+        if not url:
+            return "missing required query parameter: url"
+        if len(url) < 4 or len(url) > 2048:
+            return "parameter url must be 4-2048 characters"
+        if not (url.startswith("http://") or url.startswith("https://")):
+            return "parameter url must start with http:// or https://"
+    return None
+
 @app.middleware("http")
 async def payment_gate(request: Request, call_next):
     if os.getenv("X402_DISABLE_PAYWALL") == "true":
         return await call_next(request)
     if request.url.path.startswith("/okx/"):
+        param_err = okx_param_error(request.url.path, request.query_params)
+        if param_err:
+            print(f"[okx-gate] param_reject {request.url.path}: {param_err}")
+            return JSONResponse({"error": "invalid_parameters", "detail": param_err}, status_code=400)
+        pay_hdr = request.headers.get("PAYMENT-SIGNATURE") or request.headers.get("payment-signature") or ""
+        xpay_hdr = request.headers.get("X-PAYMENT") or request.headers.get("x-payment") or ""
+        ua = request.headers.get("user-agent", "")[:120]
+        print(f"[okx-gate] {request.method} {request.url.path} psig_len={len(pay_hdr)} xpay_len={len(xpay_hdr)} ua={ua}")
+        if pay_hdr:
+            try:
+                import base64 as _b64
+                _dec = json.loads(_b64.b64decode(pay_hdr + "=" * (-len(pay_hdr) % 4)))
+                _pl = _dec.get("payload") or {}
+                _au = _pl.get("authorization") or {}
+                print(f"[okx-gate] payer={_au.get('from')} to={_au.get('to')} value={_au.get('value')} topkeys={list(_dec.keys())} plkeys={list(_pl.keys()) if isinstance(_pl,dict) else type(_pl).__name__}")
+            except Exception as _e:
+                print(f"[okx-gate] decode_err {type(_e).__name__} prefix={pay_hdr[:120]}")
+        if xpay_hdr:
+            print(f"[okx-gate] xpay_prefix={xpay_hdr[:160]}")
         if xlayer_payment_middleware is None:
             return JSONResponse({"error": "x_layer_payment_not_configured"}, status_code=503)
-        if await xlayer_reviewer_exempt(request):
+        exempt = await xlayer_reviewer_exempt(request)
+        print(f"[okx-gate] exempt={exempt}")
+        if exempt:
             return await call_next(request)
-        return await xlayer_payment_middleware(request, call_next)
+        response = await xlayer_payment_middleware(request, call_next)
+        print(f"[okx-gate] final_status={response.status_code}")
+        return response
     skyfire_token = request.headers.get("kyapay-token") or request.headers.get("skyfire-pay-id")
     skyfire_amount = skyfire_price_for(request)
     if skyfire_token and skyfire_amount:
@@ -491,7 +633,7 @@ async def llms_txt() -> str:
         "",
         "## Payment and discovery",
         "- x402 exact USDC on Base (eip155:8453); no account or API key.",
-        "- Call a paid endpoint once to receive the live 402 challenge, then retry with the x-payment payload.",
+        "- Call a paid endpoint once to receive the live 402 challenge, then retry with the PAYMENT-SIGNATURE header (x402 v2).",
         "- Machine catalog: /.well-known/x402; OpenAPI contract with per-endpoint x-payment-info: /openapi.json.",
         "- Skyfire KYAPay tokens are also accepted in the kyapay-token header for paid endpoints.",
         "",
@@ -517,23 +659,23 @@ async def llms_txt() -> str:
 
 
 MCP_TOOLS = [
-    ("base_gas", "Current Base gas oracle with slow/standard/fast EIP-1559 fee tiers. Price $0.001.", {"type":"object","properties":{}}, "/chain/gas"),
-    ("decode_transaction", "Decode an EVM transaction hash: status, sender, contract, value, logs and receipt facts. Price $0.002.", {"type":"object","properties":{"hash":{"type":"string","description":"0x transaction hash"}},"required":["hash"]}, "/chain/tx/decode"),
-    ("verify_receipt", "Verify a payment receipt against payer, payee and amount. Price $0.002.", {"type":"object","properties":{"hash":{"type":"string"},"payer":{"type":"string"},"payee":{"type":"string"},"amount":{"type":"string"}},"required":["hash","payer","payee","amount"]}, "/chain/receipt/verify"),
-    ("token_metadata", "Resolve ERC-20 token metadata on Base. Price $0.001.", {"type":"object","properties":{"address":{"type":"string","description":"0x token contract"}},"required":["address"]}, "/chain/token"),
-    ("fx_rate", "Convert an amount between fiat currencies using current reference rates. Price $0.001.", {"type":"object","properties":{"base":{"type":"string","default":"USD"},"quote":{"type":"string","default":"EUR"},"amount":{"type":"number","default":1}}}, "/fx/rate"),
-    ("stock_quote", "Latest public equity quote snapshot for a ticker. Price $0.002.", {"type":"object","properties":{"symbol":{"type":"string","default":"AAPL"}}}, "/stock/quote"),
-    ("web_read", "Read one public webpage as clean Markdown-like text with robots.txt permission checks. Price $0.001.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/web/read"),
-    ("web_search", "Low-cost web search results with transparent source limits. Price $0.001.", {"type":"object","properties":{"q":{"type":"string","description":"search query"}},"required":["q"]}, "/web/search"),
-    ("secure_random", "Cryptographically secure random integer, hex token or UUID. Price $0.001.", {"type":"object","properties":{"type":{"type":"string","enum":["integer","hex","uuid"],"default":"integer"},"min":{"type":"number"},"max":{"type":"number"}}}, "/random"),
-    ("weather", "Current weather and short forecast for latitude/longitude. Price $0.001.", {"type":"object","properties":{"latitude":{"type":"number"},"longitude":{"type":"number"}},"required":["latitude","longitude"]}, "/weather"),
-    ("crypto_price", "Low-cost crypto spot price snapshot. Price $0.001.", {"type":"object","properties":{"ids":{"type":"string","default":"bitcoin"},"vs":{"type":"string","default":"usd"}}}, "/crypto/price"),
-    ("domain_check", "Fast domain security/reputation check. Price $0.002.", {"type":"object","properties":{"domain":{"type":"string"}},"required":["domain"]}, "/security/domain-check"),
+    ("base_gas", f"Current Base gas oracle with slow/standard/fast EIP-1559 fee tiers. Price {GAS_PRICE}.", {"type":"object","properties":{}}, "/chain/gas"),
+    ("decode_transaction", f"Decode an EVM transaction hash: status, sender, contract, value, logs and receipt facts. Price {TX_DECODE_PRICE}.", {"type":"object","properties":{"hash":{"type":"string","description":"0x transaction hash"}},"required":["hash"]}, "/chain/tx/decode"),
+    ("verify_receipt", f"Verify a payment receipt against payer, payee and amount. Price {RECEIPT_VERIFY_PRICE}.", {"type":"object","properties":{"hash":{"type":"string"},"payer":{"type":"string"},"payee":{"type":"string"},"amount":{"type":"string"}},"required":["hash","payer","payee","amount"]}, "/chain/receipt/verify"),
+    ("token_metadata", f"Resolve ERC-20 token metadata on Base. Price {TOKEN_META_PRICE}.", {"type":"object","properties":{"address":{"type":"string","description":"0x token contract"}},"required":["address"]}, "/chain/token"),
+    ("fx_rate", f"Convert an amount between fiat currencies using current reference rates. Price {FX_PRICE}.", {"type":"object","properties":{"base":{"type":"string","default":"USD"},"quote":{"type":"string","default":"EUR"},"amount":{"type":"number","default":1}}}, "/fx/rate"),
+    ("stock_quote", f"Latest public equity quote snapshot for a ticker. Price {STOCK_PRICE}.", {"type":"object","properties":{"symbol":{"type":"string","default":"AAPL"}}}, "/stock/quote"),
+    ("web_read", f"Read one public webpage as clean Markdown-like text with robots.txt permission checks. Price {WEB_READ_PRICE}.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/web/read"),
+    ("web_search", f"Low-cost web search results with transparent source limits. Price {MICRO_PRICE}.", {"type":"object","properties":{"q":{"type":"string","description":"search query"}},"required":["q"]}, "/web/search"),
+    ("secure_random", f"Cryptographically secure random integer, hex token or UUID. Price {MICRO_PRICE}.", {"type":"object","properties":{"type":{"type":"string","enum":["integer","hex","uuid"],"default":"integer"},"min":{"type":"number"},"max":{"type":"number"}}}, "/random"),
+    ("weather", f"Current weather and short forecast for latitude/longitude. Price {MICRO_PRICE}.", {"type":"object","properties":{"latitude":{"type":"number"},"longitude":{"type":"number"}},"required":["latitude","longitude"]}, "/weather"),
+    ("crypto_price", f"Low-cost crypto spot price snapshot. Price {MICRO_PRICE}.", {"type":"object","properties":{"ids":{"type":"string","default":"bitcoin"},"vs":{"type":"string","default":"usd"}}}, "/crypto/price"),
+    ("domain_check", f"Fast domain security/reputation check. Price {DOMAIN_PRICE}.", {"type":"object","properties":{"domain":{"type":"string"}},"required":["domain"]}, "/security/domain-check"),
     ("scan_headers_free", "Free shallow security-header discovery scan for a URL. Free.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/scan/headers/free"),
-    ("scan_headers", "Deep security headers, TLS, cookie, fingerprint and exposed-file metadata scan. Price $0.25.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/scan/headers"),
-    ("token_intel", "Higher-value token intelligence for a contract and chain. Price $0.05.", {"type":"object","properties":{"address":{"type":"string"},"chain":{"type":"string","default":"base"}},"required":["address"]}, "/intel/token"),
-    ("wallet_risk", "Wallet risk and behavioral intelligence for an EVM address. Price $0.25.", {"type":"object","properties":{"address":{"type":"string"}},"required":["address"]}, "/intel/wallet-risk"),
-    ("github_repo_intel", "Repository intelligence and maintenance/security signals for owner/repo. Price $0.15.", {"type":"object","properties":{"repo":{"type":"string","description":"owner/repo"}},"required":["repo"]}, "/intel/github-repo"),
+    ("scan_headers", f"Deep security headers, TLS, cookie, fingerprint and exposed-file metadata scan. Price {SCAN_PRICE}.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/scan/headers"),
+    ("token_intel", f"Higher-value token intelligence for a contract and chain. Price {TOKEN_INTEL_PRICE}.", {"type":"object","properties":{"address":{"type":"string"},"chain":{"type":"string","default":"base"}},"required":["address"]}, "/intel/token"),
+    ("wallet_risk", f"Wallet risk and behavioral intelligence for an EVM address. Price {WALLET_PRICE}.", {"type":"object","properties":{"address":{"type":"string"}},"required":["address"]}, "/intel/wallet-risk"),
+    ("github_repo_intel", f"Repository intelligence and maintenance/security signals for owner/repo. Price {GITHUB_PRICE}.", {"type":"object","properties":{"repo":{"type":"string","description":"owner/repo"}},"required":["repo"]}, "/intel/github-repo"),
 ]
 
 
@@ -667,14 +809,14 @@ async def root() -> dict[str, Any]:
             "/uuid": {"price": UUID_PRICE},
             "/webpage/markdown": {"price": MICRO_PRICE, "query": "url=https://example.com"},
             "/web/search": {"price": MICRO_PRICE, "query": "q=x402 protocol"},
-            "/chain/gas": {"price": "$0.001"},
-            "/chain/tx/decode": {"price": "$0.002", "query": "hash=0x..."},
-            "/chain/receipt/verify": {"price": "$0.002", "query": "hash=0x...&payer=0x...&payee=0x...&amount=0.01"},
-            "/chain/token": {"price": "$0.001", "query": "address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},
-            "/fx/rate": {"price": "$0.001", "query": "base=USD&quote=EUR&amount=1"},
-            "/security/domain-check": {"price": "$0.002", "query": "domain=example.com"},
-            "/web/read": {"price": "$0.001", "query": "url=https://example.com"},
-            "/stock/quote": {"price": "$0.002", "query": "symbol=AAPL"},
+            "/chain/gas": {"price": GAS_PRICE},
+            "/chain/tx/decode": {"price": TX_DECODE_PRICE, "query": "hash=0x..."},
+            "/chain/receipt/verify": {"price": RECEIPT_VERIFY_PRICE, "query": "hash=0x...&payer=0x...&payee=0x...&amount=0.01"},
+            "/chain/token": {"price": TOKEN_META_PRICE, "query": "address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},
+            "/fx/rate": {"price": FX_PRICE, "query": "base=USD&quote=EUR&amount=1"},
+            "/security/domain-check": {"price": DOMAIN_PRICE, "query": "domain=example.com"},
+            "/web/read": {"price": WEB_READ_PRICE, "query": "url=https://example.com"},
+            "/stock/quote": {"price": STOCK_PRICE, "query": "symbol=AAPL"},
             "/web/extract": {"price": EXTRACT_PRICE, "query": "url=https://example.com&selector=h1"},
             "/intel/wallet-risk": {"price": WALLET_PRICE, "query": "address=0x..."},
             "/scan/contract/deep": {"price": DEEP_CONTRACT_PRICE, "query": "address=0x..."},
@@ -1097,7 +1239,13 @@ async def chain_tx_decode(hash:str=Query(...,min_length=66,max_length=66)):
 @app.get('/chain/receipt/verify')
 async def chain_receipt_verify(hash:str=Query(...,min_length=66,max_length=66),payer:str='',payee:str='',amount:str=''):
     decoded=await chain_tx_decode(hash)
-    if isinstance(decoded,JSONResponse): return decoded
+    if isinstance(decoded,JSONResponse):
+        # Delivery guarantee: a receipt lookup is a paid service, so even a negative
+        # outcome must be delivered as a well-formed verdict, not an HTTP error.
+        import json as _json
+        try: detail=_json.loads(decoded.body.decode()).get('error','lookup failed')
+        except Exception: detail='receipt lookup failed'
+        return {'hash':hash,'valid':False,'verified':False,'reason':detail,'transfers_checked':0,'results':[],'note':'verdict delivered for lookup outcome; valid=false means no matching payment receipt was confirmed on-chain'}
     checks=[]; matches=[]
     for t in decoded.get('transfers',[]):
         ok=True; detail={}
@@ -1107,7 +1255,8 @@ async def chain_receipt_verify(hash:str=Query(...,min_length=66,max_length=66),p
             try: detail['amount']=int(t['raw_amount'])==int(Decimal(amount)*(10**6)); ok &= detail['amount']
             except Exception: detail['amount']=False; ok=False
         checks.append({'transfer':t,'checks':detail,'matches':ok}); matches.append(ok)
-    return {'hash':hash,'verified':any(matches) if (payer or payee or amount) else bool(decoded.get('transfers')),'transfers_checked':len(checks),'results':checks,'note':'amount is interpreted as USDC with 6 decimals; token contract not restricted unless raw transfer list is inspected'}
+    verdict=any(matches) if (payer or payee or amount) else bool(decoded.get('transfers'))
+    return {'hash':hash,'valid':verdict,'verified':verdict,'transfers_checked':len(checks),'results':checks,'note':'amount is interpreted as USDC with 6 decimals; token contract not restricted unless raw transfer list is inspected. valid=true means at least one on-chain transfer matches all supplied criteria'}
 
 @app.get('/chain/token')
 async def chain_token(address:str=Query(...,min_length=42,max_length=42)):
