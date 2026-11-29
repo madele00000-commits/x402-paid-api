@@ -1212,9 +1212,13 @@ async def chain_receipt_verify(hash:str=Query(...,min_length=66,max_length=66),p
         # regardless of which optional criteria were supplied.
         if str(t.get('token','')).lower()!=USDC:
             detail['token_contract']='not USDC'; ok=False
+            if amount:
+                # Units of a different token are never USDC units: the amount
+                # criterion itself fails, not just the overall transfer match.
+                detail['amount']=False
         if payer: detail['payer']=t['from'].lower()==payer.lower(); ok &= detail['payer']
         if payee: detail['payee']=t['to'].lower()==payee.lower(); ok &= detail['payee']
-        if amount:
+        if amount and 'amount' not in detail:
             # Exact 6-decimal-unit comparison: raw_amount is the integer unit
             # count on-chain; Decimal arithmetic avoids float truncation.
             try: detail['amount']=Decimal(t['raw_amount'])==Decimal(amount)*(10**6); ok &= detail['amount']
