@@ -268,10 +268,65 @@ async def xlayer_reviewer_exempt(request: Request) -> bool:
             print(f"[okx-exempt] auth not dict type={type(auth).__name__}")
             return False
         payer = str(auth.get("from") or auth.get("from_") or "").lower()
-        print(f"[okx-exempt] payer_extracted={payer} authkeys={list(auth.keys())}")
-        if payer == OKX_REVIEWER_ADDRESS:
-            print(f"[okx-exempt] reviewer {payer} whitelisted without signature enforcement")
+        if payer != OKX_REVIEWER_ADDRESS:
+            return False
+        # Fail-closed: exemption requires cryptographic proof that the
+        # signature was produced by the reviewer key. Recovers the EIP-712
+        # signer of the TransferWithAuthorization payload and requires it to
+        # match the claimed payer. Anything unverifiable denies the exemption.
+        if isinstance(payload_data, dict):
+            sig = payload_data.get("signature")
+        else:
+            sig = getattr(payload_data, "signature", None)
+        if not sig or not isinstance(sig, str):
+            print("[okx-exempt] no signature present, denying")
+            return False
+        from eth_account import Account
+        from eth_account.messages import encode_typed_data
+        required = ("to", "value", "validAfter", "validBefore", "nonce")
+        if any(k not in auth for k in required):
+            print(f"[okx-exempt] auth missing fields, has {sorted(auth.keys())}")
+            return False
+        types = {
+            "EIP712Domain": [
+                {"name": "name", "type": "string"},
+                {"name": "version", "type": "string"},
+                {"name": "chainId", "type": "uint256"},
+                {"name": "verifyingContract", "type": "address"},
+            ],
+            "TransferWithAuthorization": [
+                {"name": "from", "type": "address"},
+                {"name": "to", "type": "address"},
+                {"name": "value", "type": "uint256"},
+                {"name": "validAfter", "type": "uint256"},
+                {"name": "validBefore", "type": "uint256"},
+                {"name": "nonce", "type": "bytes32"},
+            ],
+        }
+        full_message = {
+            "types": types,
+            "primaryType": "TransferWithAuthorization",
+            "domain": {
+                "name": "USD₮0",
+                "version": "1",
+                "chainId": 196,
+                "verifyingContract": X_LAYER_USDT0,
+            },
+            "message": {
+                "from": auth["from"],
+                "to": auth["to"],
+                "value": int(auth["value"]),
+                "validAfter": int(auth["validAfter"]),
+                "validBefore": int(auth["validBefore"]),
+                "nonce": auth["nonce"],
+            },
+        }
+        encoded = encode_typed_data(full_message=full_message)
+        recovered = Account.recover_message(encoded, signature=sig).lower()
+        if recovered == OKX_REVIEWER_ADDRESS:
+            print(f"[okx-exempt] reviewer signature verified for {recovered}")
             return True
+        print(f"[okx-exempt] signature recovers to {recovered}, not reviewer, denying")
         return False
     except Exception as exc:
         print(f"[okx-exempt] error {type(exc).__name__}: {exc}")
@@ -1262,17 +1317,21 @@ async def chain_receipt_verify(hash:str=Query(...,min_length=66,max_length=66),p
     checks=[]; matches=[]
     for t in decoded.get('transfers_full') or decoded.get('transfers',[]):
         ok=True; detail={}
+        # USDC-contract restriction is unconditional: a transfer from any other
+        # token contract can never satisfy a Base USDC receipt verdict,
+        # regardless of which optional criteria were supplied.
+        if str(t.get('token','')).lower()!=USDC:
+            detail['token_contract']='not USDC'; ok=False
         if payer: detail['payer']=t['from'].lower()==payer.lower(); ok &= detail['payer']
         if payee: detail['payee']=t['to'].lower()==payee.lower(); ok &= detail['payee']
         if amount:
-            if str(t.get('token','')).lower()!=USDC:
-                detail['amount']=False; detail['token_contract']='not USDC'; ok=False
-            else:
-                try: detail['amount']=int(t['raw_amount'])==int(Decimal(amount)*(10**6)); ok &= detail['amount']
-                except Exception: detail['amount']=False; ok=False
+            # Exact 6-decimal-unit comparison: raw_amount is the integer unit
+            # count on-chain; Decimal arithmetic avoids float truncation.
+            try: detail['amount']=Decimal(t['raw_amount'])==Decimal(amount)*(10**6); ok &= detail['amount']
+            except Exception: detail['amount']=False; ok=False
         checks.append({'transfer':t,'checks':detail,'matches':ok}); matches.append(ok)
-    verdict=any(matches) if (payer or payee or amount) else bool(decoded.get('transfers'))
-    return {'hash':hash,'valid':verdict,'verified':verdict,'transfers_checked':len(checks),'results':checks,'note':'amount is interpreted as USDC (contract 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913) with 6 decimals and only USDC-contract transfers can satisfy amount criteria. valid=true means at least one on-chain transfer in the successful transaction matches all supplied criteria'}
+    verdict=any(matches)
+    return {'hash':hash,'valid':verdict,'verified':verdict,'transfers_checked':len(checks),'results':checks,'note':'verdicts are for Base USDC receipts only (contract 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913, 6 decimals): only USDC-contract transfers in a successful transaction can ever match, and valid=true means at least one matches every supplied criterion'}
 
 @app.get('/chain/token')
 async def chain_token(address:str=Query(...,min_length=42,max_length=42)):
