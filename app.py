@@ -545,8 +545,11 @@ def okx_param_error(path: str, query) -> str | None:
             return "missing required query parameter: url"
         if len(url) < 4 or len(url) > 2048:
             return "parameter url must be 4-2048 characters"
-        if not (url.startswith("http://") or url.startswith("https://")):
-            return "parameter url must start with http:// or https://"
+        low = url.lower()
+        if not (low.startswith("http://") or low.startswith("https://")):
+            host = url.split("/")[0]
+            if "://" in url or "." not in host or len(host) < 4:
+                return "parameter url must be an http(s) URL or a bare hostname containing a dot"
     return None
 
 @app.middleware("http")
@@ -1227,7 +1230,9 @@ async def chain_tx_decode(hash:str=Query(...,min_length=66,max_length=66)):
         transfers=[]; transfer_topic='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
         for log in (rcpt or {}).get('logs',[]):
             if log.get('topics',[None])[0]==transfer_topic and len(log.get('topics',[]))>=3:
-                transfers.append({'token':log.get('address'),'from':'0x'+log['topics'][1][-40:],'to':'0x'+log['topics'][2][-40:],'raw_amount':str(int(log.get('data','0x0'),16))})
+                _data=log.get('data') or '0x0'
+            _amt=int(_data,16) if len(_data)>2 else 0
+            transfers.append({'token':log.get('address'),'from':'0x'+log['topics'][1][-40:],'to':'0x'+log['topics'][2][-40:],'raw_amount':str(_amt)})
         try:
             from x402.extensions.builder_code.cbor import parse_builder_code_suffix_from_calldata
             bc=parse_builder_code_suffix_from_calldata(tx.get('input',''))
