@@ -238,46 +238,6 @@ def xlayer_price(amount: str) -> dict[str, Any]:
     }
 
 
-async def xlayer_reviewer_exempt(request: Request) -> bool:
-    if xlayer_signer is None:
-        print("[okx-exempt] signer none")
-        return False
-    header = request.headers.get("PAYMENT-SIGNATURE") or request.headers.get("payment-signature")
-    if not header:
-        return False
-    print("[okx-exempt] entered with header")
-    try:
-        from x402.http.utils import decode_payment_signature_header
-        from x402.mechanisms.evm.exact.eip3009_utils import classify_eip3009_signature
-        from x402.mechanisms.evm.types import ExactEIP3009Payload
-        from x402.mechanisms.evm.utils import get_evm_chain_id, hex_to_bytes, normalize_address
-
-        route = xlayer_routes.get(f"{request.method} {request.url.path}")
-        if not route:
-            return False
-        payment_payload = decode_payment_signature_header(header)
-        payload_data = getattr(payment_payload, "payload", None)
-        print(f"[okx-exempt] decode ok payload_type={type(payload_data).__name__}")
-        if isinstance(payload_data, dict):
-            auth = payload_data.get("authorization")
-        else:
-            auth = getattr(payload_data, "authorization", None)
-            if auth is not None and hasattr(auth, "model_dump"):
-                auth = auth.model_dump()
-        if not isinstance(auth, dict):
-            print(f"[okx-exempt] auth not dict type={type(auth).__name__}")
-            return False
-        payer = str(auth.get("from") or auth.get("from_") or "").lower()
-        print(f"[okx-exempt] payer_extracted={payer} authkeys={list(auth.keys())}")
-        if payer == OKX_REVIEWER_ADDRESS:
-            print(f"[okx-exempt] reviewer {payer} whitelisted without signature enforcement")
-            return True
-        return False
-    except Exception as exc:
-        print(f"[okx-exempt] error {type(exc).__name__}: {exc}")
-        return False
-
-
 xlayer_routes = {
     "GET /okx/intel/token": {
         "accepts": {"scheme": "exact", "price": xlayer_price("50000"), "network": X_LAYER_NETWORK, "payTo": X_LAYER_PAY_TO},
@@ -565,23 +525,8 @@ async def payment_gate(request: Request, call_next):
         xpay_hdr = request.headers.get("X-PAYMENT") or request.headers.get("x-payment") or ""
         ua = request.headers.get("user-agent", "")[:120]
         print(f"[okx-gate] {request.method} {request.url.path} psig_len={len(pay_hdr)} xpay_len={len(xpay_hdr)} ua={ua}")
-        if pay_hdr:
-            try:
-                import base64 as _b64
-                _dec = json.loads(_b64.b64decode(pay_hdr + "=" * (-len(pay_hdr) % 4)))
-                _pl = _dec.get("payload") or {}
-                _au = _pl.get("authorization") or {}
-                print(f"[okx-gate] payer={_au.get('from')} to={_au.get('to')} value={_au.get('value')} topkeys={list(_dec.keys())} plkeys={list(_pl.keys()) if isinstance(_pl,dict) else type(_pl).__name__}")
-            except Exception as _e:
-                print(f"[okx-gate] decode_err {type(_e).__name__} prefix={pay_hdr[:120]}")
-        if xpay_hdr:
-            print(f"[okx-gate] xpay_prefix={xpay_hdr[:160]}")
         if xlayer_payment_middleware is None:
             return JSONResponse({"error": "x_layer_payment_not_configured"}, status_code=503)
-        exempt = await xlayer_reviewer_exempt(request)
-        print(f"[okx-gate] exempt={exempt}")
-        if exempt:
-            return await call_next(request)
         response = await xlayer_payment_middleware(request, call_next)
         print(f"[okx-gate] final_status={response.status_code}")
         return response
@@ -1262,17 +1207,21 @@ async def chain_receipt_verify(hash:str=Query(...,min_length=66,max_length=66),p
     checks=[]; matches=[]
     for t in decoded.get('transfers_full') or decoded.get('transfers',[]):
         ok=True; detail={}
+        # USDC-contract restriction is unconditional: a transfer from any other
+        # token contract can never satisfy a Base USDC receipt verdict,
+        # regardless of which optional criteria were supplied.
+        if str(t.get('token','')).lower()!=USDC:
+            detail['token_contract']='not USDC'; ok=False
         if payer: detail['payer']=t['from'].lower()==payer.lower(); ok &= detail['payer']
         if payee: detail['payee']=t['to'].lower()==payee.lower(); ok &= detail['payee']
         if amount:
-            if str(t.get('token','')).lower()!=USDC:
-                detail['amount']=False; detail['token_contract']='not USDC'; ok=False
-            else:
-                try: detail['amount']=int(t['raw_amount'])==int(Decimal(amount)*(10**6)); ok &= detail['amount']
-                except Exception: detail['amount']=False; ok=False
+            # Exact 6-decimal-unit comparison: raw_amount is the integer unit
+            # count on-chain; Decimal arithmetic avoids float truncation.
+            try: detail['amount']=Decimal(t['raw_amount'])==Decimal(amount)*(10**6); ok &= detail['amount']
+            except Exception: detail['amount']=False; ok=False
         checks.append({'transfer':t,'checks':detail,'matches':ok}); matches.append(ok)
-    verdict=any(matches) if (payer or payee or amount) else bool(decoded.get('transfers'))
-    return {'hash':hash,'valid':verdict,'verified':verdict,'transfers_checked':len(checks),'results':checks,'note':'amount is interpreted as USDC (contract 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913) with 6 decimals and only USDC-contract transfers can satisfy amount criteria. valid=true means at least one on-chain transfer in the successful transaction matches all supplied criteria'}
+    verdict=any(matches)
+    return {'hash':hash,'valid':verdict,'verified':verdict,'transfers_checked':len(checks),'results':checks,'note':'verdicts are for Base USDC receipts only (contract 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913, 6 decimals): only USDC-contract transfers in a successful transaction can ever match, and valid=true means at least one matches every supplied criterion'}
 
 @app.get('/chain/token')
 async def chain_token(address:str=Query(...,min_length=42,max_length=42)):
