@@ -572,6 +572,11 @@ async def well_known_x402(request: Request) -> dict[str, Any]:
     }
 
 
+@app.get("/.well-known/x402list.txt", response_class=PlainTextResponse)
+async def x402list_ownership() -> str:
+    return "x402list-verify-LWKt0jyzSQ6IDTRFVbSKAvqkfNEAVhYZZQ2H9OmPg5U\n"
+
+
 @app.get("/llms.txt", response_class=PlainTextResponse)
 async def llms_txt() -> str:
     lines = [
