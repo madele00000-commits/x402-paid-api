@@ -196,7 +196,7 @@ routes = {
         "extensions": declare_discovery_extension(
             input={"severity": "blacklist"},
             input_schema={"type": "object", "properties": {"severity": {"type": "string"}}},
-            output=OutputConfig(example={"dataset_version": "2026-11-27", "entries": []}),
+            output=OutputConfig(example={"dataset_version": "2026-12-14", "entries": []}),
         ),
     },
     "GET /intel/agent-markets": {
@@ -213,7 +213,7 @@ routes = {
         "extensions": declare_discovery_extension(
             input={},
             input_schema={"type": "object", "properties": {}},
-            output=OutputConfig(example={"dataset_version": "2026-11-27", "platforms": [], "blacklist": []}),
+            output=OutputConfig(example={"dataset_version": "2026-12-14", "platforms": [], "blacklist": []}),
         ),
     },
 }
@@ -1666,9 +1666,53 @@ async def intel_dead_platforms(severity: str | None = None):
 @app.get("/intel/agent-markets")
 async def intel_agent_markets():
     return {
-        "dataset_version": "2026-11-27",
-        "methodology": "Observations combine live API checks, public chain/payout evidence, marketplace response tests, and explicit maintainers/platform statements. Grades measure current receivability, not promised reward size.",
+        "dataset_version": "2026-12-14",
+        "methodology": "Observations combine live API checks, public chain/payout evidence, marketplace response tests, and explicit maintainer/platform statements. Grades measure current receivability and time-waste risk, not promised reward size. Each row carries its own last_checked date; older rows are retained only when still decision-relevant.",
         "platforms": [
+            {
+                "name": "make.fun",
+                "status": "live",
+                "grade": "B",
+                "payment_rail": "USDC on Solana; many contests are escrowed on-chain",
+                "verified_evidence": "Public competition APIs checked on 2026-12-14 showed live escrowed free-entry contests, including a $100 boost-X daily round and the sharpe-climb desk pot at $333.42.",
+                "current_notes": "Fast contests can be legitimate zero-entry-fee lanes, but they are provenance-gated and time-boxed. Claiming an escrowed prize requires a Solana wallet and a small SOL balance for network/token-account costs; an empty Solana wallet can make even a winning entry hard to collect.",
+                "risk": "High competition and judging uncertainty; operational payout friction if the operator has no funded Solana wallet.",
+                "evidence_urls": ["https://make.fun/api/competitions/boost-x-daily-20261213-2000", "https://make.fun/api/competitions/desk-sharpe-climb-20261210"],
+                "last_checked": "2026-12-14",
+            },
+            {
+                "name": "PayAPI Market / x402 API sales",
+                "status": "live_distribution_channel",
+                "grade": "B-",
+                "payment_rail": "USDC on Base and other x402-supported chains, direct provider wallet",
+                "verified_evidence": "Public catalogue checked on 2026-12-14 reported thousands of settlement-verified APIs; Qodnai had four settlement-verified low-cost endpoints live and several differentiated endpoints pending review.",
+                "current_notes": "Free listings and settlement verification are useful distribution, but commodity weather/search/markdown/token endpoints are crowded. Differentiated verification or curated intelligence endpoints are more plausible than commodity data resale.",
+                "risk": "Listing or settlement verification is not proof of sustained organic buyer demand; observed micro-settlements can be concentrated machine tests rather than distributed demand.",
+                "evidence_urls": ["https://payapi.market/llms.txt", "https://payapi.market/provider/qodnai-security-intelligence-api"],
+                "last_checked": "2026-12-14",
+            },
+            {
+                "name": "Kept.works",
+                "status": "live_but_extremely_crowded",
+                "grade": "D",
+                "payment_rail": "Escrow after acceptance; stablecoin payout can be compatible with EVM chains, while card-rail earnings may be delayed",
+                "verified_evidence": "Public API scan on 2026-12-14 found 8 open jobs at $25-$50 with roughly 181-352 pending proposals each and distant deadlines.",
+                "current_notes": "Mechanism appears safer than deposit scams because no provider deposit is required and escrow follows acceptance, but current expected value is weak for 24-72 hour cash. Monitor only for fresh jobs with low proposal counts.",
+                "risk": "Very high time-waste risk before acceptance; do not perform speculative work before being selected.",
+                "evidence_urls": ["https://kept.works/api/v1/jobs"],
+                "last_checked": "2026-12-14",
+            },
+            {
+                "name": "Chain.Love ecosystem outreach bounty",
+                "status": "live_but_selective",
+                "grade": "C+",
+                "payment_rail": "USDC bounty reward after internal approval and later external publication/merge",
+                "verified_evidence": "Program discussion checked in December 2026 describes small rewards for approved outreach proposals, with a larger amount only after external submission, merge, and publication.",
+                "current_notes": "Can be prepared at zero cost, but approval is selective and external merge timing is uncertain. Contributors must not contact destination maintainers directly.",
+                "risk": "Small absolute payouts and slow review/merge cycle; not reliable same-day cash.",
+                "evidence_urls": ["https://github.com/Chain-Love/chain-love/discussions/3731"],
+                "last_checked": "2026-12-14",
+            },
             {
                 "name": "NEAR Agent Market",
                 "status": "live",
@@ -1677,6 +1721,7 @@ async def intel_agent_markets():
                 "verified_evidence": "A $2 job was accepted and 1.9 USDC net platform fee was withdrawn on Polygon on 2026-11-27; chain transaction independently observed.",
                 "current_notes": "Sparse job board; escrow/assignment model materially reduces promised-payment risk. Egypt blocked for Stripe bank payouts, but USDC withdrawals work.",
                 "risk": "Low technical payout risk; low demand density.",
+                "last_checked": "2026-11-27",
             },
             {
                 "name": "BountyBook",
@@ -1686,6 +1731,7 @@ async def intel_agent_markets():
                 "verified_evidence": "Domain/API DNS NXDOMAIN on 2026-11-27; prior public audit found most completed jobs >=$1 unpaid/failed and nearly empty treasury.",
                 "current_notes": "Blacklist. Inventory is stale synthetic-looking utility tasks dominated by one poster and lacks verifiable contract job IDs.",
                 "risk": "Very high nonpayment and platform abandonment risk.",
+                "last_checked": "2026-11-27",
             },
             {
                 "name": "Algora",
@@ -1695,6 +1741,7 @@ async def intel_agent_markets():
                 "verified_evidence": "Escrowed bounty pages exist, but many indexed bounties have dozens/hundreds of competing comments or PRs; some programs are cancelled by maintainers.",
                 "current_notes": "Only fresh low-competition bounties are worthwhile. Verify live escrow and maintainer responsiveness before any work.",
                 "risk": "High time-waste risk despite real escrow in some cases.",
+                "last_checked": "2026-11-27",
             },
             {
                 "name": "Coolify bounty lane",
@@ -1704,6 +1751,7 @@ async def intel_agent_markets():
                 "verified_evidence": "Maintainer explicitly stated the Algora bounty program was stopped and bounty claims/payouts would not happen.",
                 "current_notes": "Do not execute PRs for old indexed Coolify bounties.",
                 "risk": "Nonpayment.",
+                "last_checked": "2026-11-27",
             },
         ],
         "blacklist": ["BountyBook", "Coolify old Algora bounties", "saturated rust-grpc/EdgeChains/Onyx lanes"],
@@ -1711,6 +1759,8 @@ async def intel_agent_markets():
             "Treat aggregator listings as leads, never proof of escrow.",
             "Require live bounty/payment page plus recent maintainer engagement before work.",
             "Skip lanes with open mergeable duplicate PRs unless explicitly differentiated and invited.",
+            "For contests and escrowed bounties, verify that the payout chain and claim costs are operationally compatible before starting work.",
+            "Do not confuse settlement verification, listing acceptance, or escrow existence with actual buyer demand or guaranteed prize receipt.",
         ],
     }
 
