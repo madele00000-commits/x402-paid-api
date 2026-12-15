@@ -6,7 +6,7 @@ import { wrapFetchWithPaymentFromConfig } from '@x402/fetch';
 import { ExactEvmScheme } from '@x402/evm';
 import { privateKeyToAccount } from 'viem/accounts';
 
-const BASE = process.env.QODNAI_X402_BASE_URL || 'https://x402-paid-api.vercel.app';
+const BASE = process.env.QODNAI_X402_BASE_URL || 'https://x402.qodn.site';
 const key = process.env.X402_PRIVATE_KEY || process.env.EVM_PRIVATE_KEY || process.env.QODNAI_PRIVATE_KEY;
 let paidFetch = fetch;
 if (key) {

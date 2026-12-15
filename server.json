@@ -11,7 +11,7 @@
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://x402-paid-api.vercel.app/mcp"
+      "url": "https://x402.qodn.site/mcp"
     }
   ]
 }
