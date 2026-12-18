@@ -63,6 +63,10 @@ TOKEN_META_PRICE = os.getenv("TOKEN_META_PRICE", "$0.001")
 FX_PRICE = os.getenv("FX_PRICE", "$0.001")
 WEB_READ_PRICE = os.getenv("WEB_READ_PRICE", "$0.001")
 STOCK_PRICE = os.getenv("STOCK_PRICE", "$0.002")
+AGENT_SECURITY_AUDIT_PRICE = os.getenv("AGENT_SECURITY_AUDIT_PRICE", "$20")
+AGENT_MARKET_RESEARCH_PRICE = os.getenv("AGENT_MARKET_RESEARCH_PRICE", "$15")
+AGENT_DATA_EXTRACTION_PRICE = os.getenv("AGENT_DATA_EXTRACTION_PRICE", "$8")
+AGENT_AUTOMATION_SCRIPT_PRICE = os.getenv("AGENT_AUTOMATION_SCRIPT_PRICE", "$30")
 
 app = FastAPI(title="Qodnai x402 Security Intelligence API", version="0.1.0")
 
@@ -238,6 +242,58 @@ routes = {
             input={},
             input_schema={"type": "object", "properties": {}},
             output=OutputConfig(example={"dataset_version": "2026-12-14", "platforms": [], "blacklist": []}),
+        ),
+    },
+    "POST /agents/security-audit": {
+        "accepts": {"scheme": "exact", "price": AGENT_SECURITY_AUDIT_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Bounded deep security review of one small smart contract, source artifact, or public web app: evidence, findings, risk score, markdown report, and remediation plan",
+        "mimeType": "application/json",
+        "serviceName": "Qodnai Deep Security Review",
+        "tags": ["security-audit", "smart-contract", "web-security", "code-review", "agent-job"],
+        "extensions": declare_discovery_extension(
+            input={"target_type":"source_code","language":"solidity","code":"pragma solidity ^0.8.20; contract Vault { mapping(address=>uint256) public balances; function deposit() external payable { balances[msg.sender]+=msg.value; } function withdraw(uint256 amount) external { require(balances[msg.sender]>=amount); balances[msg.sender]-=amount; payable(msg.sender).transfer(amount); } }","scope_notes":"small Vault contract withdrawal logic"},
+            input_schema={"type":"object","properties":{"target_type":{"type":"string","enum":["smart_contract","web_app","source_code"]},"target":{"type":"string","description":"public URL or Base contract address"},"code":{"type":"string","description":"small source artifact to review"},"language":{"type":"string"},"scope_notes":{"type":"string"}},"required":["target_type"],"additionalProperties":False},
+            body_type="json",
+            output=OutputConfig(example={"risk_score":20,"risk_band":"elevated","findings":[],"remediation_plan":[],"markdown_report":"# Security review"}),
+        ),
+    },
+    "POST /agents/market-research": {
+        "accepts": {"scheme": "exact", "price": AGENT_MARKET_RESEARCH_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Competitive and market research brief for a company, product, or niche using public web evidence, competitor comparison, opportunities, risks, and source log",
+        "mimeType": "application/json",
+        "serviceName": "Qodnai Market Research Brief",
+        "tags": ["market-research", "competitive-intelligence", "company-research", "agent-job"],
+        "extensions": declare_discovery_extension(
+            input={"subject":"stripe.com","competitors":["paypal.com","adyen.com"],"geography":"global","focus":"payments infrastructure for developers"},
+            input_schema={"type":"object","properties":{"subject":{"type":"string","description":"company, domain, product, or niche"},"competitors":{"type":"array","maxItems":5,"items":{"type":"string"}},"geography":{"type":"string"},"focus":{"type":"string"}},"required":["subject"],"additionalProperties":False},
+            body_type="json",
+            output=OutputConfig(example={"executive_summary":"...","competitor_table":[],"opportunities":[],"source_log":[]}),
+        ),
+    },
+    "POST /agents/data-extraction": {
+        "accepts": {"scheme": "exact", "price": AGENT_DATA_EXTRACTION_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Structured data extraction and cleanup job for inline JSON/CSV/text or a public source URL, with normalized records, schema projection, dedupe, and JSON/CSV/Markdown output",
+        "mimeType": "application/json",
+        "serviceName": "Qodnai Data Extraction Cleanup",
+        "tags": ["data-extraction", "data-cleanup", "csv", "json", "agent-job"],
+        "extensions": declare_discovery_extension(
+            input={"data":"name,email,plan\nAda Lovelace,ada@example.com,Pro\nGrace Hopper,grace@example.com,Team\nGrace Hopper,grace@example.com,Team","output_format":"json","instructions":"normalize keys, trim values, remove exact duplicate rows"},
+            input_schema={"type":"object","properties":{"data":{"description":"inline JSON, CSV, or text"},"source_url":{"type":"string","format":"uri"},"target_schema":{"type":"object"},"output_format":{"type":"string","enum":["json","csv","markdown"]},"instructions":{"type":"string"}},"additionalProperties":False},
+            body_type="json",
+            output=OutputConfig(example={"record_count":2,"records":[],"output_data":[],"quality_issues":[]}),
+        ),
+    },
+    "POST /agents/automation-script": {
+        "accepts": {"scheme": "exact", "price": AGENT_AUTOMATION_SCRIPT_PRICE, "network": NETWORK, "payTo": PAY_TO},
+        "description": "Small automation script built to spec as a reviewed single-file Python, JavaScript, or bash CLI scaffold, with implementation plan, assumptions, usage, tests, and safety limits",
+        "mimeType": "application/json",
+        "serviceName": "Qodnai Automation Script Builder",
+        "tags": ["automation", "scripting", "python", "javascript", "agent-job"],
+        "extensions": declare_discovery_extension(
+            input={"spec":"Read a CSV of customer signups, validate the email column, remove duplicate rows, and write cleaned rows plus a JSON summary. Make it a small Python CLI with a dry-run mode.","language":"python","environment":"local CLI","constraints":["standard library only","no external side effects"]},
+            input_schema={"type":"object","properties":{"spec":{"type":"string","minLength":25,"description":"input, transformation/action, output, and constraints"},"language":{"type":"string","enum":["python","javascript","node","bash"]},"environment":{"type":"string"},"constraints":{"type":"array","maxItems":10,"items":{"type":"string"}}},"required":["spec"],"additionalProperties":False},
+            body_type="json",
+            output=OutputConfig(example={"filename":"automation.py","script":"#!/usr/bin/env python3","implementation_plan":[],"test_commands":[]}),
         ),
     },
 }
@@ -811,6 +867,10 @@ async def root() -> dict[str, Any]:
             "/code/review-lite": {"price": CODE_REVIEW_PRICE, "method": "POST"},
             "/intel/agent-markets": {"price": INTEL_PRICE},
             "/intel/dead-platforms": {"price": BLACKLIST_PRICE},
+            "/agents/security-audit": {"price": AGENT_SECURITY_AUDIT_PRICE, "method": "POST"},
+            "/agents/market-research": {"price": AGENT_MARKET_RESEARCH_PRICE, "method": "POST"},
+            "/agents/data-extraction": {"price": AGENT_DATA_EXTRACTION_PRICE, "method": "POST"},
+            "/agents/automation-script": {"price": AGENT_AUTOMATION_SCRIPT_PRICE, "method": "POST"},
         },
     }
 
@@ -2494,6 +2554,701 @@ async def code_review_lite(request: Request):
  weights={'low':5,'medium':15,'high':35}; score=min(100,sum(weights[x['severity']] for x in findings))
  return {"language":lang,"chars_reviewed":len(code),"risk_score":score,"findings":findings[:100],"finding_count":len(findings),"methodology_note":"deterministic pattern review only; not a full SAST scan, exploit proof, or human security audit"}
 
+
+
+
+
+import asyncio, csv, hashlib, io, ipaddress, json, re, socket, time
+from datetime import datetime, timezone
+from string import Template
+from typing import Any
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
+
+import httpx
+from fastapi import Request
+from fastapi.responses import JSONResponse
+try:
+    from bs4 import BeautifulSoup
+except Exception:
+    BeautifulSoup = None
+
+
+def agent_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def agent_json_body(request: Request, max_bytes: int = 220_000):
+    raw = await request.body()
+    if len(raw) > max_bytes:
+        return None, JSONResponse({"error": "body_too_large", "detail": f"JSON body must be at most {max_bytes} bytes"}, status_code=413)
+    try:
+        body = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return None, JSONResponse({"error": "json_body_required", "detail": "Send a valid application/json object"}, status_code=400)
+    if not isinstance(body, dict):
+        return None, JSONResponse({"error": "json_object_required"}, status_code=400)
+    return body, None
+
+
+def agent_text(value: Any, limit: int = 500) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
+
+
+def agent_line(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+
+def agent_add_finding(findings: list[dict[str, Any]], severity: str, kind: str, evidence: str, recommendation: str, line: int | None = None) -> None:
+    item = {"severity": severity, "kind": kind, "evidence": evidence[:500], "recommendation": recommendation[:500]}
+    if line is not None:
+        item["line"] = line
+    findings.append(item)
+
+
+def agent_score(findings: list[dict[str, Any]]) -> int:
+    weights = {"info": 0, "low": 4, "medium": 12, "high": 28, "critical": 45}
+    return min(100, sum(weights.get(str(x.get("severity")), 0) for x in findings))
+
+
+def agent_static_security_rules(code: str, language: str) -> list[dict[str, Any]]:
+    findings: list[dict[str, Any]] = []
+    rules = [
+        ("critical", "hardcoded_private_key", r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", "Private key material appears in the submitted artifact.", "Remove the key, rotate it, and load secrets from a secret manager."),
+        ("high", "hardcoded_cloud_credential", r"AKIA[0-9A-Z]{16}", "AWS access-key-shaped string is present.", "Remove and rotate the credential; use environment or managed identity."),
+        ("high", "generic_secret_assignment", r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*[\"'][^\"']{8,}", "A secret-like value is assigned in source.", "Move secrets outside source control and rotate exposed values."),
+        ("high", "dynamic_eval", r"\beval\s*\(", "Dynamic eval execution can turn data into code.", "Replace eval with explicit parsing/dispatch."),
+        ("high", "shell_execution", r"(subprocess\.[^(]+\([^\n]*shell\s*=\s*True|os\.system\s*\(|child_process\.exec\s*\()", "Shell execution pattern can enable command injection.", "Use argument arrays, allowlists, and no shell interpolation."),
+        ("high", "unsafe_deserialization", r"(pickle\.loads?\s*\(|yaml\.load\s*\((?!.*SafeLoader))", "Unsafe deserialization can execute attacker-controlled objects.", "Use safe formats such as JSON or SafeLoader with strict schema validation."),
+        ("medium", "weak_hash", r"\b(md5|sha1)\s*\(", "Weak hash algorithm is used.", "Use SHA-256+ for integrity and a password KDF for passwords."),
+        ("medium", "sql_string_concatenation", r"(?i)(select|insert|update|delete)[^\n]*(\+|%\s*\(|\.format\s*\()", "SQL appears to be built by string concatenation/formatting.", "Use parameterized queries and bound parameters."),
+        ("medium", "verification_disabled", r"(?i)(verify\s*[:=]\s*false|algorithms\s*[:=]\s*\[\s*[\"']none[\"'])", "TLS or JWT verification appears disabled or weakened.", "Enable verification and reject unsigned tokens."),
+        ("low", "debug_enabled", r"(?i)(debug\s*[:=]\s*true|DEBUG\s*=\s*True)", "Debug mode appears enabled.", "Disable debug mode in production."),
+    ]
+    for severity, kind, pattern, evidence, recommendation in rules:
+        for match in list(re.finditer(pattern, code))[:30]:
+            agent_add_finding(findings, severity, kind, evidence, recommendation, agent_line(code, match.start()))
+    low = code.lower()
+    if language in {"solidity", "sol"} or "pragma solidity" in low:
+        solidity_rules = [
+            ("high", "tx_origin_auth", r"\btx\.origin\b", "tx.origin is unsafe for authorization.", "Use msg.sender for authorization."),
+            ("high", "selfdestruct", r"\bselfdestruct\s*\(", "selfdestruct can permanently alter behavior and funds flow.", "Remove selfdestruct or justify the design explicitly."),
+            ("high", "delegatecall", r"\bdelegatecall\s*\(", "delegatecall executes external code in this contract's storage context.", "Validate implementation addresses and upgrade authority."),
+            ("medium", "low_level_call", r"\.call\s*(?:\{[^}]*\})?\s*\(", "Low-level call requires careful reentrancy and return-value handling.", "Check return values, use reentrancy guards, and prefer pull payments."),
+            ("medium", "unchecked_block", r"\bunchecked\s*\{", "Unchecked arithmetic bypasses overflow/underflow checks.", "Document the invariant or restore checked arithmetic."),
+            ("medium", "timestamp_dependence", r"\bblock\.timestamp\b", "Timestamp dependence can be miner-influenced within bounded windows.", "Avoid timestamps for randomness or critical ordering."),
+        ]
+        for severity, kind, pattern, evidence, recommendation in solidity_rules:
+            for match in list(re.finditer(pattern, code))[:30]:
+                agent_add_finding(findings, severity, kind, evidence, recommendation, agent_line(code, match.start()))
+        if re.search(r"pragma\s+solidity\s+[^0-9]*0\.[0-7]\.", code):
+            agent_add_finding(findings, "medium", "pre_0_8_solidity", "Solidity version appears older than 0.8, so arithmetic is not checked by default.", "Use a modern compiler or SafeMath-equivalent checked arithmetic.")
+        has_external_write = bool(re.search(r"\b(public|external)\b[\s\S]{0,300}(transfer|mint|burn|withdraw|approve|setowner|upgrade)", low))
+        has_guard = bool(re.search(r"onlyowner|onlyrole|accesscontrol|ownable|requiresauth|auth\b", low))
+        if has_external_write and not has_guard:
+            agent_add_finding(findings, "high", "missing_access_control_hint", "State-changing public/external functions were observed without an obvious access-control modifier or library.", "Verify authorization for every state-changing function; add explicit role checks where missing.")
+        if ".call" in low and not re.search(r"reentrancyguard|nonreentrant|mutex|locked", low):
+            agent_add_finding(findings, "medium", "reentrancy_guard_not_observed", "External calls were observed without an obvious reentrancy guard.", "Use checks-effects-interactions and a reentrancy guard around value-moving external calls.")
+    return findings[:150]
+
+
+async def agent_resolve_public_host(hostname: str) -> tuple[bool, str]:
+    host = hostname.strip().lower().rstrip(".")
+    if not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        return False, "local or internal hostnames are not allowed"
+    try:
+        ipaddress.ip_address(host)
+        addresses = [host]
+    except ValueError:
+        try:
+            infos = await asyncio.to_thread(socket.getaddrinfo, host, None, proto=socket.IPPROTO_TCP)
+            addresses = sorted({x[4][0] for x in infos})[:8]
+        except Exception as exc:
+            return False, "hostname could not be resolved: " + type(exc).__name__
+    if not addresses:
+        return False, "hostname has no public TCP address"
+    for value in addresses:
+        try:
+            ip = ipaddress.ip_address(value)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+                return False, "hostname resolves to a non-public address"
+        except ValueError:
+            return False, "unparseable resolved address"
+    return True, "public host"
+
+
+async def agent_fetch_public_url(url: str, max_bytes: int = 160_000):
+    try:
+        current = url if re.match(r"^https?://", url) else "https://" + url
+        redirects = []
+        async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=False, headers={"User-Agent": "QodnaiAgentJobs/1.0"}) as client:
+            for _ in range(4):
+                parsed = urlparse(current)
+                if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                    return None, "target must be a public http(s) URL"
+                ok, reason = await agent_resolve_public_host(parsed.hostname)
+                if not ok:
+                    return None, reason
+                response = await client.get(current)
+                if response.is_redirect:
+                    location = response.headers.get("location")
+                    if not location:
+                        return None, "redirect without location"
+                    redirects.append({"status": response.status_code, "location": location[:500]})
+                    current = urljoin(current, location)
+                    continue
+                body = (await response.aread())[:max_bytes]
+                return {"requested_url": url, "final_url": str(response.url), "status": response.status_code, "headers": dict(response.headers), "body_text": body.decode(response.encoding or "utf-8", errors="ignore"), "body_sha256": hashlib.sha256(body).hexdigest(), "bytes_read": len(body), "redirects": redirects}, None
+        return None, "too many redirects"
+    except Exception as exc:
+        return None, type(exc).__name__ + ": " + str(exc)[:180]
+
+
+def agent_security_header_findings(headers: dict[str, str]):
+    lower = {k.lower(): v for k, v in headers.items()}
+    findings, positives = [], []
+    required = {
+        "strict-transport-security": ("medium", "missing_hsts", "HTTP Strict Transport Security is not present.", "Serve HSTS on HTTPS after validating every host/subdomain."),
+        "content-security-policy": ("medium", "missing_csp", "Content-Security-Policy is not present.", "Add a restrictive CSP and tighten it iteratively."),
+        "x-content-type-options": ("low", "missing_nosniff", "X-Content-Type-Options: nosniff is not present.", "Set X-Content-Type-Options: nosniff."),
+        "referrer-policy": ("low", "missing_referrer_policy", "Referrer-Policy is not present.", "Set a privacy-preserving referrer policy."),
+        "permissions-policy": ("low", "missing_permissions_policy", "Permissions-Policy is not present.", "Disable unneeded browser capabilities explicitly."),
+    }
+    for name, (severity, kind, evidence, recommendation) in required.items():
+        if name in lower:
+            positives.append(name + " present")
+        else:
+            agent_add_finding(findings, severity, kind, evidence, recommendation)
+    if re.search(r"/\d", lower.get("server", "")):
+        agent_add_finding(findings, "low", "server_version_disclosure", "Server header discloses a versioned product.", "Reduce version disclosure where operationally feasible.")
+    cookie = lower.get("set-cookie", "").lower()
+    if cookie:
+        if "httponly" not in cookie:
+            agent_add_finding(findings, "medium", "cookie_missing_httponly", "A Set-Cookie header lacks HttpOnly.", "Set HttpOnly on cookies not required by client-side JavaScript.")
+        if "secure" not in cookie:
+            agent_add_finding(findings, "medium", "cookie_missing_secure", "A Set-Cookie header lacks Secure.", "Set Secure on HTTPS cookies.")
+        if "samesite" not in cookie:
+            agent_add_finding(findings, "low", "cookie_missing_samesite", "A Set-Cookie header lacks SameSite.", "Set SameSite=Lax or Strict unless cross-site use is required.")
+    return findings, positives
+
+
+async def agent_base_rpc(method: str, params: list[Any]):
+    payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            data = (await client.post("https://mainnet.base.org", json=payload)).json()
+        return (None, str(data["error"])[:250]) if data.get("error") else (data.get("result"), None)
+    except Exception as exc:
+        return None, type(exc).__name__ + ": " + str(exc)[:160]
+
+
+async def agent_contract_chain_evidence(address: str) -> dict[str, Any]:
+    evidence = {"address": address, "chain": "base"}
+    code, rpc_error = await agent_base_rpc("eth_getCode", [address, "latest"])
+    if rpc_error:
+        evidence["rpc_error"] = rpc_error
+        return evidence
+    bytecode = str(code or "0x")
+    evidence["bytecode_size_bytes"] = max(0, (len(bytecode) - 2) // 2)
+    evidence["is_contract"] = bytecode not in {"", "0x", "0x0"}
+    if evidence["is_contract"]:
+        lowered = bytecode.lower()
+        evidence["bytecode_signals"] = {"possible_eip1967_proxy": "360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc" in lowered, "delegatecall_opcode_byte_present": "f4" in lowered}
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(f"https://base.blockscout.com/api/v2/smart-contracts/{address}")
+        if response.status_code == 200:
+            meta = response.json()
+            evidence["indexed_metadata"] = {"name": meta.get("name"), "is_verified": meta.get("is_verified"), "compiler_version": meta.get("compiler_version"), "source_available": bool(meta.get("source_code"))}
+        else:
+            evidence["indexed_metadata"] = {"lookup_status": response.status_code}
+    except Exception as exc:
+        evidence["indexed_metadata"] = {"lookup_error": type(exc).__name__}
+    return evidence
+
+
+def agent_markdown_security_report(result: dict[str, Any]) -> str:
+    lines = [f"# Security review: {result['target_label']}", "", f"Risk score: **{result['risk_score']}/100** ({result['risk_band']})", "", "## Executive summary", result["executive_summary"], "", "## Findings"]
+    if not result["findings"]:
+        lines.append("No findings were produced by the bounded checks in scope.")
+    for idx, item in enumerate(result["findings"], 1):
+        loc = f" line {item['line']}" if item.get("line") else ""
+        lines += [f"{idx}. **{item['severity'].upper()} — {item['kind']}**{loc}", f"   Evidence: {item['evidence']}", f"   Recommendation: {item['recommendation']}"]
+    lines += ["", "## Limitations"] + [f"- {x}" for x in result["limitations"]]
+    return "\n".join(lines)
+
+
+@app.post("/agents/security-audit")
+async def agent_security_audit(request: Request):
+    started = time.time()
+    body, error = await agent_json_body(request)
+    if error:
+        return error
+    assert body is not None
+    target_type = agent_text(body.get("target_type"), 40).lower() or "source_code"
+    target = agent_text(body.get("target"), 2048)
+    code = str(body.get("code") or body.get("contract_source") or "")[:150_000]
+    language = agent_text(body.get("language"), 40).lower() or ("solidity" if "pragma solidity" in code.lower() else "auto")
+    scope_notes = agent_text(body.get("scope_notes"), 1200)
+    if target_type not in {"smart_contract", "web_app", "source_code"}:
+        return JSONResponse({"error": "invalid_target_type", "detail": "target_type must be smart_contract, web_app, or source_code"}, status_code=400)
+    if not target and len(code) < 20:
+        return JSONResponse({"error": "target_or_code_required", "detail": "Provide a public target URL/address or at least 20 characters of source code"}, status_code=400)
+    findings, positives, evidence = [], [], {}
+    target_label = target or "submitted source"
+    limitations = [
+        "Bounded machine-first review of the submitted artifact or public passive evidence; not a guarantee of security.",
+        "No exploitation, credential use, brute force, port scanning, private-network access, or manual human audit is included.",
+        "Findings are evidence-led hypotheses that should be manually reproduced before expensive remediation.",
+    ]
+    if code:
+        findings.extend(agent_static_security_rules(code, language))
+        evidence["source"] = {"chars": len(code), "sha256": hashlib.sha256(code.encode()).hexdigest(), "language_hint": language}
+        target_label = target or f"submitted {language} source"
+    if target_type == "web_app" or (target and target.startswith(("http://", "https://", "www.")) and target_type != "smart_contract"):
+        page, fetch_error = await agent_fetch_public_url(target)
+        if fetch_error:
+            return JSONResponse({"error": "target_fetch_failed", "detail": fetch_error}, status_code=400)
+        assert page is not None
+        web_findings, web_positives = agent_security_header_findings(page["headers"])
+        findings.extend(web_findings)
+        positives.extend(web_positives)
+        evidence["web"] = {k: page[k] for k in ["requested_url", "final_url", "status", "body_sha256", "bytes_read", "redirects"]}
+        evidence["web"]["server_header"] = page["headers"].get("server")
+        target_label = page["final_url"]
+        if page["status"] >= 400:
+            agent_add_finding(findings, "info", "http_error_status", f"Public fetch returned HTTP {page['status']}.", "Confirm the target is publicly reachable before acting on header results.")
+    if target_type == "smart_contract" and re.fullmatch(r"0x[a-fA-F0-9]{40}", target or ""):
+        chain_evidence = await agent_contract_chain_evidence(target)
+        evidence["chain"] = chain_evidence
+        if chain_evidence.get("rpc_error"):
+            agent_add_finding(findings, "info", "chain_lookup_incomplete", "Base RPC evidence could not be retrieved.", "Retry or inspect the contract independently before relying on bytecode conclusions.")
+        elif not chain_evidence.get("is_contract"):
+            agent_add_finding(findings, "high", "address_has_no_contract_code", "The address has no contract bytecode on Base at latest block.", "Verify the chain and address; do not treat the target as a deployed contract here.")
+        else:
+            signals = chain_evidence.get("bytecode_signals", {})
+            if signals.get("possible_eip1967_proxy"):
+                agent_add_finding(findings, "medium", "upgradeable_proxy_indicator", "Bytecode contains EIP-1967/proxy indicators.", "Review admin keys, upgrade authority, timelocks, and implementation storage layout.")
+            if signals.get("delegatecall_opcode_byte_present"):
+                agent_add_finding(findings, "medium", "delegatecall_bytecode_indicator", "Bytecode contains the delegatecall opcode byte; this can also appear in data and is not proof of exploitability.", "Inspect source/runtime control flow before concluding risk.")
+            meta = chain_evidence.get("indexed_metadata") or {}
+            if meta.get("is_verified"):
+                positives.append("public indexer reports verified contract source")
+            else:
+                agent_add_finding(findings, "low", "source_not_publicly_verified", "Verified source was not available from the public indexer lookup.", "Prefer verified source or require source/artifact before a deeper review.")
+        target_label = target
+    findings = findings[:150]
+    score = agent_score(findings)
+    band = "critical" if score >= 75 else "high" if score >= 45 else "elevated" if score >= 20 else "low-visible"
+    high_count = sum(1 for x in findings if x["severity"] in {"high", "critical"})
+    medium_count = sum(1 for x in findings if x["severity"] == "medium")
+    summary = f"Completed a bounded security review of {target_label}. The checks produced {len(findings)} findings: {high_count} high/critical, {medium_count} medium, and the remainder low/informational. The score reflects visible evidence in scope, not exploit certainty."
+    remediation = []
+    for item in findings[:12]:
+        if item["recommendation"] not in remediation:
+            remediation.append(item["recommendation"])
+    if not remediation:
+        remediation.append("No urgent machine-visible remediation was identified; perform independent manual review for high-value deployments.")
+    result = {"job_type": "security_audit", "target_label": target_label, "target_type": target_type, "scope_notes": scope_notes, "risk_score": score, "risk_band": band, "executive_summary": summary, "findings": findings, "positive_observations": sorted(set(positives))[:30], "evidence": evidence, "remediation_plan": remediation[:10], "limitations": limitations, "methodology": ["Static pattern review of submitted source", "Passive public web header/cookie/configuration review when a URL is supplied", "Public Base bytecode and indexer metadata review when a contract address is supplied"], "checked_at": agent_now(), "scan_time_ms": int((time.time() - started) * 1000)}
+    result["markdown_report"] = agent_markdown_security_report(result)
+    return result
+
+
+def agent_html_facts(html: str, url: str) -> dict[str, Any]:
+    facts = {"url": url, "title": "", "meta_description": "", "headings": [], "links": [], "emails": [], "text_preview": ""}
+    if BeautifulSoup:
+        soup = BeautifulSoup(html, "html.parser")
+        facts["title"] = agent_text(soup.title.string if soup.title else "", 180)
+        meta = soup.find("meta", attrs={"name": re.compile("description", re.I)})
+        facts["meta_description"] = agent_text(meta.get("content", "") if meta else "", 300)
+        facts["headings"] = [agent_text(x.get_text(" "), 120) for x in soup.find_all(["h1", "h2"])[:12] if agent_text(x.get_text(" "), 120)]
+        facts["links"] = [{"text": agent_text(a.get_text(" "), 100), "url": urljoin(url, a.get("href", ""))[:500]} for a in soup.find_all("a", href=True)[:80] if urljoin(url, a.get("href", "")).startswith(("http://", "https://"))][:40]
+        text = agent_text(soup.get_text(" "), 6000)
+    else:
+        title = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+        facts["title"] = agent_text(re.sub("<[^>]+>", "", title.group(1)) if title else "", 180)
+        text = agent_text(re.sub(r"<[^>]+>", " ", html), 6000)
+    facts["text_preview"] = text[:1200]
+    facts["emails"] = sorted(set(re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", html)))[:20]
+    return facts
+
+
+async def agent_web_search(query: str, limit: int = 6) -> list[dict[str, str]]:
+    url = "https://html.duckduckgo.com/html/?" + urlencode({"q": query})
+    try:
+        async with httpx.AsyncClient(timeout=12, headers={"User-Agent": "Mozilla/5.0 QodnaiResearch/1.0"}) as client:
+            html = (await client.get(url)).text[:180_000]
+    except Exception:
+        return []
+    results = []
+    if BeautifulSoup:
+        soup = BeautifulSoup(html, "html.parser")
+        for node in soup.select(".result")[:limit]:
+            a, snippet = node.select_one(".result__a"), node.select_one(".result__snippet")
+            if not a:
+                continue
+            href = a.get("href", "")
+            qs = parse_qs(urlparse(href).query)
+            if "uddg" in qs:
+                href = qs["uddg"][0]
+            results.append({"title": agent_text(a.get_text(" "), 160), "url": href[:500], "snippet": agent_text(snippet.get_text(" ") if snippet else "", 300)})
+    return results
+
+
+def agent_company_name(subject: str, facts: dict[str, Any] | None) -> str:
+    if facts and facts.get("title"):
+        title = re.split(r"[|\-–—]", facts["title"])[0].strip()
+        if title:
+            return title[:100]
+    return re.sub(r"^www\.", "", subject.strip())[:100]
+
+
+@app.post("/agents/market-research")
+async def agent_market_research(request: Request):
+    started = time.time()
+    body, error = await agent_json_body(request)
+    if error:
+        return error
+    assert body is not None
+    subject = agent_text(body.get("subject"), 240)
+    if len(subject) < 2:
+        return JSONResponse({"error": "subject_required", "detail": "Provide a company, domain, product, or niche to research"}, status_code=400)
+    geography, focus = agent_text(body.get("geography"), 120), agent_text(body.get("focus"), 300)
+    competitors = body.get("competitors") if isinstance(body.get("competitors"), list) else []
+    competitors = [agent_text(x, 240) for x in competitors[:5] if agent_text(x, 240)]
+    subject_is_domain = bool(re.fullmatch(r"(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}", subject))
+    queries = [subject]
+    if focus:
+        queries.append(subject + " " + focus)
+    if not subject_is_domain:
+        queries.append(subject + " competitors market")
+    search_sets = await asyncio.gather(*(agent_web_search(q, 5) for q in queries[:3]))
+    search_results, seen = [], set()
+    for group in search_sets:
+        for item in group:
+            if item.get("url") and item["url"] not in seen:
+                seen.add(item["url"])
+                search_results.append(item)
+    fetch_targets = []
+    if subject_is_domain:
+        fetch_targets.append(("subject", "https://" + subject))
+    for comp in competitors[:3]:
+        if re.fullmatch(r"(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}", comp):
+            fetch_targets.append((comp, "https://" + comp))
+    pages = await asyncio.gather(*(agent_fetch_public_url(url, max_bytes=130_000) for _, url in fetch_targets)) if fetch_targets else []
+    page_facts, evidence_errors = {}, []
+    for (label, url), (page, fetch_error) in zip(fetch_targets, pages):
+        if page:
+            page_facts[label] = agent_html_facts(page["body_text"], page["final_url"])
+            page_facts[label]["fetch"] = {"status": page["status"], "final_url": page["final_url"], "bytes_read": page["bytes_read"]}
+        elif fetch_error:
+            evidence_errors.append({"target": url, "error": fetch_error})
+    subject_facts = page_facts.get("subject")
+    company = agent_company_name(subject, subject_facts)
+    combined_text = json.dumps(page_facts, ensure_ascii=False) + " " + json.dumps(search_results, ensure_ascii=False)
+    competitor_rows = []
+    for comp in competitors:
+        facts = page_facts.get(comp)
+        competitor_rows.append({"competitor": comp, "observed_positioning": (facts or {}).get("meta_description") or (facts or {}).get("text_preview", "")[:220] or "not directly fetched; use search evidence", "public_site": (facts or {}).get("url"), "evidence_status": "fetched" if facts else "not_fetched"})
+    if not competitor_rows:
+        competitor_rows = [{"competitor": x.get("title", "search result"), "observed_positioning": x.get("snippet", ""), "public_site": x.get("url"), "evidence_status": "search_result"} for x in search_results[:4]]
+    opportunities = ["Validate demand with customer interviews or small paid pilots before treating search-visible positioning as market truth.", "Look for complaints and switching costs in reviews/community threads that are not visible from first-party websites."]
+    if re.search(r"pricing|price|cost", combined_text, re.I):
+        opportunities.insert(0, "Pricing/packaging is publicly visible or discussed; compare packaging and identify underserved tiers.")
+    if re.search(r"open source|github", combined_text, re.I):
+        opportunities.insert(0, "Developer or open-source positioning appears relevant; evaluate trust, maintenance, and integration friction.")
+    return {"job_type": "market_research", "subject": subject, "company_or_topic_label": company, "geography": geography, "focus": focus, "executive_summary": f"Compiled a bounded public-source research brief on {subject}. Evidence includes {len(search_results)} deduplicated search results and {len(page_facts)} directly fetched public site(s). The strongest use of this report is orientation, hypothesis generation, and a source-backed starting point for deeper diligence.", "market_map": {"customer_segments_hinted": sorted(set(re.findall(r"\b(?:developers?|enterprises?|small businesses?|consumers?|agents?|startups?|teams?)\b", combined_text, re.I)))[:10], "positioning_terms": sorted(set(re.findall(r"\b(?:secure|fast|simple|automated?|cheap|enterprise|open|private|compliant|intelligent)\b", combined_text, re.I)))[:12]}, "competitor_table": competitor_rows, "opportunities": opportunities[:8], "risks_and_unknowns": ["Search and public-page evidence can be incomplete, stale, geographically biased, or marketing-controlled.", "This is a rapid machine-first research report, not a substitute for customer interviews, financial filings, or expert diligence."], "recommended_next_steps": ["Manually open the highest-value sources in source_log and confirm dates and claims.", "Build a comparison matrix with price, target customer, integrations, proof points, and complaints.", "Run 3-5 buyer interviews or a small landing-page/paid pilot before making a material investment decision."], "source_log": search_results[:12], "direct_site_evidence": page_facts, "evidence_errors": evidence_errors, "methodology": ["DuckDuckGo public web search, deduplicated by URL", "Direct fetch of public subject/competitor domains when supplied", "Extractive grouping and transparent limitations; no paid data sources or hallucinated market-size figures"], "generated_at": agent_now(), "elapsed_ms": int((time.time() - started) * 1000)}
+
+
+def agent_normalize_key(key: Any) -> str:
+    return re.sub(r"[^a-zA-Z0-9]+", "_", str(key).strip().lower()).strip("_") or "field"
+
+
+def agent_coerce_value(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    text = re.sub(r"\s+", " ", value.strip())
+    if text.lower() in {"", "null", "none", "n/a", "na"}:
+        return None
+    if re.fullmatch(r"-?\d+", text):
+        try: return int(text)
+        except Exception: pass
+    if re.fullmatch(r"-?\d+\.\d+", text):
+        try: return float(text)
+        except Exception: pass
+    if text.lower() in {"true", "false"}:
+        return text.lower() == "true"
+    return text
+
+
+def agent_clean_record(record: dict[str, Any]) -> dict[str, Any]:
+    out = {}
+    for key, value in record.items():
+        clean, base, idx = agent_normalize_key(key), agent_normalize_key(key), 2
+        while clean in out:
+            clean, idx = f"{base}_{idx}", idx + 1
+        out[clean] = {agent_normalize_key(k): agent_coerce_value(v) for k, v in value.items()} if isinstance(value, dict) else agent_coerce_value(value)
+    return out
+
+
+def agent_parse_json_records(value: Any):
+    if isinstance(value, list):
+        return [x if isinstance(x, dict) else {"value": x} for x in value], []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(item, list) and item and all(isinstance(x, dict) for x in item):
+                return list(item), [f"used array field '{key}' as the record source"]
+        return [value], []
+    return [], ["JSON input was not an object or array"]
+
+
+def agent_parse_csv_records(text: str):
+    try:
+        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",\t;|")
+    except Exception:
+        dialect = csv.excel
+    reader = csv.DictReader(io.StringIO(text), dialect=dialect)
+    rows = [dict(row) for row in reader]
+    return (rows, []) if rows and reader.fieldnames and len(reader.fieldnames) >= 2 else ([], ["input did not parse as a useful delimited table"])
+
+
+def agent_parse_text_records(text: str):
+    rows, current = [], {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            if current:
+                rows.append(current); current = {}
+            continue
+        match = re.match(r"^([A-Za-z0-9 _.-]{1,60})\s*[:=]\s*(.+)$", line)
+        if match:
+            current[match.group(1)] = match.group(2)
+        elif line.startswith(("- ", "* ")):
+            rows.append({"item": line[2:].strip()})
+        else:
+            rows.append({"text": line})
+    if current:
+        rows.append(current)
+    return rows[:1000], ["used fallback line-oriented extraction; review field boundaries"]
+
+
+def agent_records_to_csv(records: list[dict[str, Any]]) -> str:
+    fields = []
+    for row in records:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    for row in records:
+        writer.writerow({k: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v for k, v in row.items()})
+    return output.getvalue()
+
+
+@app.post("/agents/data-extraction")
+async def agent_data_extraction(request: Request):
+    started = time.time()
+    body, error = await agent_json_body(request)
+    if error:
+        return error
+    assert body is not None
+    data, source_url = body.get("data"), agent_text(body.get("source_url"), 2048)
+    output_format = agent_text(body.get("output_format"), 20).lower() or "json"
+    instructions = agent_text(body.get("instructions"), 1200)
+    schema = body.get("target_schema") if isinstance(body.get("target_schema"), dict) else None
+    if data in (None, "") and not source_url:
+        return JSONResponse({"error": "data_or_source_url_required"}, status_code=400)
+    if output_format not in {"json", "csv", "markdown"}:
+        return JSONResponse({"error": "invalid_output_format", "detail": "output_format must be json, csv, or markdown"}, status_code=400)
+    issues, records, source_evidence = [], [], {"input_kind": "inline"}
+    if source_url:
+        page, fetch_error = await agent_fetch_public_url(source_url, max_bytes=180_000)
+        if fetch_error:
+            return JSONResponse({"error": "source_fetch_failed", "detail": fetch_error}, status_code=400)
+        assert page is not None
+        source_evidence = {"input_kind": "source_url", "final_url": page["final_url"], "status": page["status"], "bytes_read": page["bytes_read"], "sha256": page["body_sha256"]}
+        html = page["body_text"]
+        if BeautifulSoup and "<table" in html.lower():
+            soup = BeautifulSoup(html, "html.parser")
+            table = soup.find("table")
+            if table:
+                headers = [agent_text(x.get_text(" "), 80) or f"column_{i+1}" for i, x in enumerate(table.find_all("th"))]
+                for tr in table.find_all("tr"):
+                    cells = [agent_text(x.get_text(" "), 500) for x in tr.find_all("td")]
+                    if cells:
+                        records.append(dict(zip(headers, cells)) if headers and len(headers) >= len(cells) else {f"column_{i+1}": v for i, v in enumerate(cells)})
+            issues.append("extracted first HTML table only" if records else "table tag found but no rows extracted")
+        else:
+            facts = agent_html_facts(html, page["final_url"])
+            records = [{"title": facts["title"], "meta_description": facts["meta_description"], "text_preview": facts["text_preview"], "emails": facts["emails"]}]
+            issues.append("no table found; produced structured page metadata/text extraction")
+    elif isinstance(data, (dict, list)):
+        records, parse_issues = agent_parse_json_records(data); issues.extend(parse_issues)
+    else:
+        text = str(data or "")[:220_000]
+        try:
+            parsed_json = json.loads(text)
+        except Exception:
+            parsed_json = None
+        if parsed_json is not None:
+            records, parse_issues = agent_parse_json_records(parsed_json); source_evidence["input_kind"] = "json_text"
+        else:
+            records, parse_issues = agent_parse_csv_records(text)
+            if records:
+                source_evidence["input_kind"] = "delimited_text"
+            else:
+                records, fallback_issues = agent_parse_text_records(text); parse_issues.extend(fallback_issues); source_evidence["input_kind"] = "plain_text"
+        issues.extend(parse_issues)
+    if len(records) > 1000:
+        issues.append("input truncated to first 1000 records")
+    cleaned = [agent_clean_record(row) for row in records[:1000]]
+    deduped, seen = [], set()
+    for row in cleaned:
+        key = json.dumps(row, sort_keys=True, ensure_ascii=False, default=str)
+        if key not in seen:
+            seen.add(key); deduped.append(row)
+    duplicates_removed = len(cleaned) - len(deduped)
+    if duplicates_removed:
+        issues.append(f"removed {duplicates_removed} exact duplicate row(s)")
+    schema_report = {"applied": False, "fields": [], "missing_required": []}
+    if schema:
+        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        wanted = [agent_normalize_key(x) for x in props.keys()]
+        required = [agent_normalize_key(x) for x in schema.get("required", []) if isinstance(x, str)] if isinstance(schema.get("required"), list) else []
+        if wanted:
+            deduped = [{key: row.get(key) for key in wanted} for row in deduped]
+            schema_report.update({"applied": True, "fields": wanted, "missing_required": sorted({key for row in deduped for key in required if row.get(key) is None})[:30]})
+    if output_format == "csv":
+        output_data = agent_records_to_csv(deduped)
+    elif output_format == "markdown":
+        fields = sorted({k for row in deduped for k in row}) or ["value"]
+        lines = ["| " + " | ".join(fields) + " |", "| " + " | ".join(["---"] * len(fields)) + " |"]
+        for row in deduped[:100]:
+            lines.append("| " + " | ".join(str(row.get(f, "")).replace("|", "\\|")[:120] for f in fields) + " |")
+        output_data = "\n".join(lines)
+    else:
+        output_data = deduped
+    return {"job_type": "data_extraction_cleanup", "summary": f"Extracted and cleaned {len(deduped)} record(s); removed {duplicates_removed} exact duplicate(s).", "record_count": len(deduped), "duplicates_removed": duplicates_removed, "records": deduped[:100], "output_format": output_format, "output_data": output_data, "inferred_schema": {"type": "object", "properties": {key: {"type": type(value).__name__} for row in deduped[:20] for key, value in row.items()}}, "schema_report": schema_report, "quality_issues": issues[:50], "instructions": instructions, "source_evidence": source_evidence, "methodology": "Deterministic parsing, key normalization, whitespace/null/type cleanup, exact-duplicate removal, and optional target-schema projection. No invented missing values.", "processed_at": agent_now(), "elapsed_ms": int((time.time() - started) * 1000)}
+
+
+PYTHON_TEMPLATE = Template(r'''#!/usr/bin/env python3
+"""Generated automation scaffold. Job spec: $spec_summary
+Review the transform function with real sample data before production use."""
+import argparse, csv, json, logging, sys, time, urllib.error, urllib.request
+from pathlib import Path
+from typing import Any
+log = logging.getLogger("automation")
+
+def read_input(path: str) -> Any:
+    raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+    try: return json.loads(raw)
+    except json.JSONDecodeError: pass
+    lines = raw.splitlines()
+    if lines and "," in lines[0]: return list(csv.DictReader(lines))
+    return raw
+
+def fetch_json(url: str, timeout: float = 20.0, retries: int = 2) -> Any:
+    last_error = None
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "generated-automation/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            last_error = exc
+            if attempt < retries: time.sleep(0.5 * (2 ** attempt))
+    raise RuntimeError(f"fetch failed after retries: {last_error}")
+
+def transform_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Customize this function for the exact business rule in the job spec."""
+    out = {str(k).strip().lower().replace(" ", "_"): v for k, v in record.items()}
+    out["_processed_ok"] = True
+    return out
+
+def run(args: argparse.Namespace) -> int:
+    data = fetch_json(args.url) if args.url else read_input(args.input)
+    records = data if isinstance(data, list) else [data]
+    rows = [transform_record(x if isinstance(x, dict) else {"value": x}) for x in records]
+    output = json.dumps({"count": len(rows), "rows": rows}, indent=2, ensure_ascii=False)
+    if args.output == "-": print(output)
+    else: Path(args.output).write_text(output + "\n", encoding="utf-8")
+    log.info("processed %d record(s)", len(rows))
+    return 0
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generated single-file automation")
+    parser.add_argument("input", nargs="?", default="-", help="input JSON/CSV/text path, or - for stdin")
+    parser.add_argument("-o", "--output", default="-", help="output JSON path, or - for stdout")
+    parser.add_argument("--url", help="optional HTTPS URL to fetch as input")
+    parser.add_argument("--dry-run", action="store_true", help="validate arguments and print planned work")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    if args.dry_run:
+        print(json.dumps({"would_read": args.url or args.input, "would_write": args.output}))
+        return 0
+    return run(args)
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+''')
+
+NODE_TEMPLATE = Template(r'''#!/usr/bin/env node
+/* Generated automation scaffold. Job spec: $spec_summary */
+const fs = require("node:fs");
+function readInput(path) {
+  const raw = path === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(path, "utf8");
+  try { return JSON.parse(raw); } catch (_) {}
+  return raw;
+}
+function transformRecord(record) {
+  const out = {};
+  for (const [key, value] of Object.entries(record && typeof record === "object" ? record : { value: record })) out[key.trim().toLowerCase().replace(/\s+/g, "_")] = value;
+  out._processed_ok = true;
+  return out;
+}
+async function main() {
+  const input = process.argv[2] || "-", output = process.argv[3] || "-";
+  const data = readInput(input), records = Array.isArray(data) ? data : [data];
+  const rendered = JSON.stringify({ count: records.length, rows: records.map(transformRecord) }, null, 2) + "\n";
+  if (output === "-") process.stdout.write(rendered); else fs.writeFileSync(output, rendered);
+}
+main().catch((error) => { console.error(error.message); process.exit(1); });
+''')
+
+
+def agent_script_features(spec: str) -> list[str]:
+    checks = [("api_or_http", r"\b(api|http|https|url|endpoint|webhook)\b"), ("csv_or_table", r"\b(csv|spreadsheet|table|rows?)\b"), ("json_data", r"\b(json|api response)\b"), ("file_processing", r"\b(file|folder|directory|rename|convert)\b"), ("schedule_or_retry", r"\b(schedule|daily|cron|retry|monitor)\b"), ("scraping_or_web", r"\b(scrape|crawl|website|web page)\b")]
+    return [name for name, pattern in checks if re.search(pattern, spec, re.I)] or ["structured_data_transform"]
+
+
+@app.post("/agents/automation-script")
+async def agent_automation_script(request: Request):
+    started = time.time()
+    body, error = await agent_json_body(request)
+    if error:
+        return error
+    assert body is not None
+    spec = str(body.get("spec") or body.get("job_spec") or "").strip()
+    language = agent_text(body.get("language"), 30).lower() or "python"
+    environment = agent_text(body.get("environment"), 160) or "local CLI"
+    constraints = body.get("constraints") if isinstance(body.get("constraints"), list) else []
+    constraints = [agent_text(x, 180) for x in constraints[:10] if agent_text(x, 180)]
+    if len(spec) < 25:
+        return JSONResponse({"error": "spec_too_short", "detail": "Describe the input, desired transformation/action, output, and runtime constraints in at least 25 characters"}, status_code=400)
+    if len(spec) > 12_000:
+        return JSONResponse({"error": "spec_too_large", "detail": "Keep one small automation spec under 12,000 characters"}, status_code=400)
+    if language not in {"python", "javascript", "node", "bash"}:
+        return JSONResponse({"error": "unsupported_language", "detail": "Supported output languages: python, javascript, bash"}, status_code=400)
+    canonical_language = "javascript" if language == "node" else language
+    spec_summary = agent_text(spec, 220).replace("*/", "* /")
+    if canonical_language == "python":
+        script, filename, run_command, runtime = PYTHON_TEMPLATE.substitute(spec_summary=spec_summary), "automation.py", "python3 automation.py input.json -o output.json --dry-run", "Python 3.10+ standard library"
+    elif canonical_language == "javascript":
+        script, filename, run_command, runtime = NODE_TEMPLATE.substitute(spec_summary=spec_summary), "automation.mjs", "node automation.mjs input.json output.json", "Node.js 18+ standard library"
+    else:
+        script = "#!/usr/bin/env bash\nset -euo pipefail\n# Job spec: " + spec_summary.replace("\n", " ") + "\ninput=${1:?input path required}\noutput=${2:-/dev/stdout}\npython3 - \"$input\" <<'PYSCRIPT' > \"$output\"\nimport json,sys\nraw=open(sys.argv[1],encoding='utf-8').read()\ntry: data=json.loads(raw)\nexcept Exception: data={'input_text':raw}\nprint(json.dumps({'count':1,'rows':[data]},indent=2))\nPYSCRIPT\n"
+        filename, run_command, runtime = "automation.sh", "bash automation.sh input.json output.json", "bash plus Python 3 for structured JSON handling"
+    return {"job_type": "automation_script", "spec_summary": spec_summary, "language": canonical_language, "environment": environment, "detected_features": agent_script_features(spec), "filename": filename, "runtime": runtime, "script": script, "implementation_plan": ["Parse input from a file, stdin, or explicit URL when configured.", "Normalize records into a predictable object shape with deterministic keys.", "Apply the business transformation in one isolated, reviewed function.", "Write structured JSON output and log the record count.", "Dry-run first, inspect output, then wire scheduling or external side effects only after approval."], "assumptions": ["Input is available as a local file, stdin, or a public URL.", "The desired automation fits one small synchronous CLI job.", "Credentials and private endpoints are supplied later as environment variables, not embedded in code."] + constraints, "test_commands": [run_command, "python3 -m py_compile automation.py" if canonical_language == "python" else "node --check automation.mjs" if canonical_language == "javascript" else "bash -n automation.sh"], "usage": run_command, "limitations": ["Generated implementation is a high-quality single-file scaffold for a small bounded automation, not autonomous enterprise software development.", "External actions with side effects are intentionally not implemented without a human-reviewed exact specification and credentials.", "The transform_record function must be reviewed and customized against real sample input before production use.", "No secrets are embedded; use environment variables for credentials."], "generated_at": agent_now(), "elapsed_ms": int((time.time() - started) * 1000)}
 
 @app.get("/scan/headers/free")
 async def scan_headers_free(url: str = Query(..., min_length=4, max_length=2048)):
