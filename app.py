@@ -55,6 +55,7 @@ EXTRACT_PRICE = os.getenv("EXTRACT_PRICE", "$0.002")
 RENDER_PRICE = os.getenv("RENDER_PRICE", "$0.005")
 TOKEN_INTEL_PRICE = os.getenv("TOKEN_INTEL_PRICE", "$0.01")
 TOKEN_VERDICT_PRICE = os.getenv("TOKEN_VERDICT_PRICE", "$0.02")
+X402_ORACLE_PRICE = os.getenv("X402_ORACLE_PRICE", "$0.01")
 GAS_PRICE = os.getenv("GAS_PRICE", "$0.01")
 TX_DECODE_PRICE = os.getenv("TX_DECODE_PRICE", "$0.002")
 RECEIPT_VERIFY_PRICE = os.getenv("RECEIPT_VERIFY_PRICE", "$0.01")
@@ -132,6 +133,16 @@ routes = {
             input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913","chain":"base"},
             input_schema={"type":"object","properties":{"address":{"type":"string","pattern":"^0x[a-fA-F0-9]{40}$"},"chain":{"type":"string","default":"base"}},"required":["address"]},
             output=OutputConfig(example={"verdict":"positive","confidence":88,"composite_score":84,"signals":[{"name":"liquidity_depth","weight":25,"value":{"liquidity_usd":1000000},"impact":20}],"raw_evidence":{"market":{},"contract":{},"token_metadata":{}},"methodology":"transparent weighted heuristic","limitations":[]}),
+        ),
+    },
+    "GET /x402/oracle": {
+        "accepts":{"scheme":"exact","price":X402_ORACLE_PRICE,"network":NETWORK,"payTo":PAY_TO},
+        "description":"x402 trust and settlement oracle: unpaid probe validation plus chunked Base USDC settlement evidence for the advertised payTo address",
+        "mimeType":"application/json","serviceName":"Qodnai x402 Trust Oracle","tags":["x402","trust","settlement","oracle","base","security"],
+        "extensions":declare_discovery_extension(
+            input={"url":"https://x402.qodn.site/weather"},
+            input_schema={"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]},
+            output=OutputConfig(example={"verdict":"established","confidence":90,"signals":[],"settlement_evidence":{},"payment_requirements":{},"methodology":"transparent probe plus settlement evidence","limitations":"bounded public-chain evidence"}),
         ),
     },
     "GET /intel/crypto": {
@@ -642,6 +653,7 @@ MCP_TOOLS = [
     ("scan_headers", f"Deep security headers, TLS, cookie, fingerprint and exposed-file metadata scan. Price {SCAN_PRICE}.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/scan/headers"),
     ("token_intel", f"Higher-value token intelligence for a contract and chain. Price {TOKEN_INTEL_PRICE}.", {"type":"object","properties":{"address":{"type":"string"},"chain":{"type":"string","default":"base"}},"required":["address"]}, "/intel/token"),
     ("token_verdict", f"Premium composite token decision verdict combining market, bytecode, and metadata evidence. Price {TOKEN_VERDICT_PRICE}.", {"type":"object","properties":{"address":{"type":"string"},"chain":{"type":"string","default":"base"}},"required":["address"]}, "/intel/token/verdict"),
+    ("x402_trust_oracle", f"x402 endpoint trust and settlement oracle using unpaid probe evidence plus Base USDC settlement history. Price {X402_ORACLE_PRICE}.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/x402/oracle"),
     ("wallet_risk", f"Wallet risk and behavioral intelligence for an EVM address. Price {WALLET_PRICE}.", {"type":"object","properties":{"address":{"type":"string"}},"required":["address"]}, "/intel/wallet-risk"),
     ("github_repo_intel", f"Repository intelligence and maintenance/security signals for owner/repo. Price {GITHUB_PRICE}.", {"type":"object","properties":{"repo":{"type":"string","description":"owner/repo"}},"required":["repo"]}, "/intel/github-repo"),
 ]
@@ -791,6 +803,7 @@ async def root() -> dict[str, Any]:
             "/scan/contract/deep": {"price": DEEP_CONTRACT_PRICE, "query": "address=0x..."},
             "/intel/token": {"price": TOKEN_INTEL_PRICE, "query": "address=0x...&chain=base"},
             "/intel/token/verdict": {"price": TOKEN_VERDICT_PRICE, "query": "address=0x...&chain=base"},
+            "/x402/oracle": {"price": X402_ORACLE_PRICE, "query": "url=https://x402.qodn.site/weather"},
             "/intel/crypto": {"price": CRYPTO_PRICE, "query": "ids=bitcoin,ethereum&vs=usd"},
             "/intel/github-repo": {"price": GITHUB_PRICE, "query": "repo=vercel/next.js"},
             "/intel/webpage": {"price": WEBPAGE_PRICE, "query": "url=https://example.com"},
@@ -1916,6 +1929,468 @@ async def intel_token_verdict(address: str = Query(..., min_length=3, max_length
         "limitations": limitations,
         "sources": ["DexScreener public API", "public Base RPC eth_getCode/eth_call"],
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+
+BASE_USDC_ADDRESS = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+BASE_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+BASE_RPC_URLS = list(dict.fromkeys((os.getenv("BASE_RPC_URLS") or "https://base-rpc.publicnode.com,https://mainnet.base.org").split(",")))
+X402_ORACLE_SCAN_BLOCKS = max(20000, int(os.getenv("X402_ORACLE_SCAN_BLOCKS", "1000000")))
+X402_ORACLE_SCAN_TIMEOUT_SECONDS = float(os.getenv("X402_ORACLE_SCAN_TIMEOUT_SECONDS", "30"))
+
+
+def oracle_hex_int(value: Any) -> int | None:
+    try:
+        if value is None:
+            return None
+        text = str(value)
+        return int(text, 16) if text.startswith("0x") else int(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def oracle_json_candidate(raw: str) -> dict[str, Any] | None:
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    candidates = [raw]
+    padded = raw + "=" * (-len(raw) % 4)
+    for decoder in (base64.b64decode, base64.urlsafe_b64decode):
+        try:
+            candidates.append(decoder(padded.encode()).decode("utf-8", errors="replace"))
+        except Exception:
+            pass
+    for candidate in candidates:
+        try:
+            parsed = json.loads(candidate)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+    return None
+
+
+def oracle_extract_payment_requirements(payload: dict[str, Any] | None) -> dict[str, Any]:
+    empty = {"valid": False, "complete": False, "parseable": False}
+    if not isinstance(payload, dict):
+        return empty
+    accepts = payload.get("accepts") or payload.get("paymentRequirements") or payload.get("payment_requirements") or []
+    if isinstance(accepts, dict):
+        accepts = [accepts]
+    if not isinstance(accepts, list) or not accepts:
+        out = dict(empty)
+        out.update({"parseable": True, "x402_version": payload.get("x402Version") or payload.get("x402_version"), "parse_error": "no accepts/paymentRequirements list found"})
+        return out
+
+    def requirement_rank(req: dict[str, Any]) -> int:
+        asset = req.get("asset") or req.get("assetAddress") or ""
+        if isinstance(asset, dict):
+            asset = asset.get("address") or ""
+        return (10 if str(req.get("scheme") or "").lower() == "exact" else 0) + (10 if str(req.get("network") or "") == "eip155:8453" else 0) + (10 if str(asset).lower() == BASE_USDC_ADDRESS.lower() else 0)
+
+    rows = [x for x in accepts if isinstance(x, dict)]
+    if not rows:
+        out = dict(empty)
+        out.update({"parseable": True, "x402_version": payload.get("x402Version") or payload.get("x402_version"), "parse_error": "accepts contains no object payment requirements"})
+        return out
+    req = sorted(rows, key=requirement_rank, reverse=True)[0]
+    asset = req.get("asset") or req.get("assetAddress") or req.get("token")
+    if isinstance(asset, dict):
+        asset = asset.get("address") or asset.get("contractAddress")
+    amount = req.get("amount") or req.get("maxAmountRequired") or req.get("value")
+    pay_to = req.get("payTo") or req.get("pay_to") or req.get("payee")
+    timeout_seconds = req.get("maxTimeoutSeconds") or req.get("max_timeout_seconds") or req.get("max_timeout")
+    amount_atomic = None
+    try:
+        parsed_amount = int(str(amount), 10) if amount is not None else None
+        amount_atomic = parsed_amount if parsed_amount is not None and parsed_amount > 0 else None
+    except (TypeError, ValueError):
+        amount_atomic = None
+    price_usdc = None
+    try:
+        if asset and str(asset).lower() == BASE_USDC_ADDRESS.lower() and amount_atomic is not None:
+            price_usdc = float((Decimal(amount_atomic) / Decimal(1_000_000)).quantize(Decimal("0.000001")))
+    except (TypeError, ValueError, ArithmeticError):
+        price_usdc = None
+    core_present = bool(req.get("scheme") and req.get("network") and pay_to and asset and amount_atomic is not None)
+    resource = payload.get("resource") if isinstance(payload.get("resource"), dict) else {}
+    return {
+        "valid": core_present and valid_evm(str(pay_to)),
+        "complete": core_present and timeout_seconds is not None,
+        "parseable": True,
+        "x402_version": payload.get("x402Version") or payload.get("x402_version"),
+        "scheme": req.get("scheme"),
+        "network": req.get("network"),
+        "payTo": pay_to,
+        "asset": asset,
+        "price": {"raw_amount": str(amount) if amount is not None else None, "usdc": price_usdc, "asset_decimals_assumed": 6 if str(asset).lower() == BASE_USDC_ADDRESS.lower() else None},
+        "maxTimeoutSeconds": timeout_seconds,
+        "resource": {"url": resource.get("url"), "description": resource.get("description"), "serviceName": resource.get("serviceName"), "mimeType": resource.get("mimeType")},
+        "accept_count": len(rows),
+    }
+
+
+async def probe_x402_target(target: str) -> dict[str, Any]:
+    started = time.time()
+    result: dict[str, Any] = {"target": target, "probe_ok": False, "payment_required_parseable": False}
+    try:
+        timeout = httpx.Timeout(15.0, connect=6.0)
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers={"User-Agent": "QodnaiX402TrustOracle/0.1", "Accept": "application/json"}) as client:
+            async with client.stream("GET", target) as resp:
+                body_bytes = await read_capped(resp, 8192)
+                status = resp.status_code
+                final_url = str(resp.url)
+                response_headers = resp.headers
+        header_value = response_headers.get("payment-required") or response_headers.get("x-payment-required") or ""
+        payload = oracle_json_candidate(header_value)
+        parse_source = "payment-required-header" if payload else None
+        if payload is None:
+            try:
+                body_payload = json.loads(body_bytes)
+                if isinstance(body_payload, dict):
+                    payload = body_payload
+                    parse_source = "response-body"
+            except Exception:
+                pass
+        requirements = oracle_extract_payment_requirements(payload)
+        result.update({
+            "probe_ok": True,
+            "status": status,
+            "final_url": final_url,
+            "elapsed_ms": int((time.time() - started) * 1000),
+            "is_402": resp.status_code == 402,
+            "payment_required_parseable": bool(requirements.get("parseable")),
+            "payment_required_source": parse_source,
+            "payment_requirements": requirements,
+        })
+    except Exception as exc:
+        result.update({"probe_ok": False, "error": type(exc).__name__ + ": " + str(exc)[:180], "elapsed_ms": int((time.time() - started) * 1000), "payment_requirements": oracle_extract_payment_requirements(None)})
+    return result
+
+
+async def oracle_rpc(client: httpx.AsyncClient, method: str, params: list[Any], retries: int = 1) -> tuple[Any, str | None]:
+    errors = []
+    attempts = max(1, retries + 1) * len(BASE_RPC_URLS)
+    for attempt in range(attempts):
+        rpc = BASE_RPC_URLS[attempt % len(BASE_RPC_URLS)].strip()
+        if not rpc:
+            continue
+        try:
+            resp = await client.post(rpc, json={"jsonrpc": "2.0", "id": attempt + 1, "method": method, "params": params})
+            try:
+                data = resp.json()
+            except Exception:
+                data = {}
+            if resp.status_code == 200 and "result" in data:
+                return data.get("result"), None
+            detail = data.get("error") if isinstance(data, dict) else None
+            errors.append(f"{rpc}: HTTP {resp.status_code} {detail or resp.text[:120]}")
+        except Exception as exc:
+            errors.append(f"{rpc}: {type(exc).__name__}: {str(exc)[:100]}")
+        await asyncio.sleep(min(0.5, 0.12 * (attempt + 1)))
+    return None, errors[-1] if errors else "no Base RPC endpoint configured"
+
+
+async def scan_usdc_settlements(pay_to: str) -> dict[str, Any]:
+    pay_to_lower = pay_to.lower()
+    evidence: dict[str, Any] = {
+        "checked": False,
+        "chain": "base-mainnet",
+        "chain_id": 8453,
+        "asset": BASE_USDC_ADDRESS,
+        "payTo": pay_to,
+        "transfer_count": 0,
+        "distinct_senders": 0,
+        "total_volume_raw": "0",
+        "total_volume_usdc": 0.0,
+    }
+    if not valid_evm(pay_to):
+        evidence["error"] = "payTo is not a valid EVM address"
+        return evidence
+
+    timeout = httpx.Timeout(7.0, connect=3.0)
+    async with httpx.AsyncClient(timeout=timeout, headers={"content-type": "application/json"}) as client:
+        latest_value, latest_error = await oracle_rpc(client, "eth_blockNumber", [])
+        latest = oracle_hex_int(latest_value)
+        if latest is None:
+            evidence["error"] = "unable to query Base block number"
+            evidence["rpc_errors"] = [latest_error] if latest_error else []
+            return evidence
+        start = max(0, latest - X402_ORACLE_SCAN_BLOCKS + 1)
+        ranges = []
+        end = latest
+        while end >= start:
+            first = max(start, end - 19999)
+            ranges.append((first, end))
+            end = first - 1
+        receiver_topic = "0x" + "0" * 24 + pay_to_lower[2:]
+
+        chunk_concurrency = max(1, int(os.getenv("X402_ORACLE_RPC_CONCURRENCY", "6")))
+        semaphore = asyncio.Semaphore(chunk_concurrency)
+
+        async def get_chunk(first: int, last: int) -> tuple[tuple[int, int], list[dict[str, Any]], str | None]:
+            params = [{
+                "fromBlock": hex(first),
+                "toBlock": hex(last),
+                "address": BASE_USDC_ADDRESS,
+                "topics": [BASE_TRANSFER_TOPIC, None, receiver_topic],
+            }]
+            async with semaphore:
+                logs, error = await oracle_rpc(client, "eth_getLogs", params)
+            if error:
+                return (first, last), [], error
+            return (first, last), logs if isinstance(logs, list) else [], None
+
+        tasks = [asyncio.create_task(get_chunk(first, last)) for first, last in ranges]
+        done, pending = await asyncio.wait(tasks, timeout=X402_ORACLE_SCAN_TIMEOUT_SECONDS)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        raw_logs = []
+        rpc_errors = []
+        failed_ranges = []
+        for task in done:
+            try:
+                chunk_range, logs, error = task.result()
+            except Exception as exc:
+                chunk_range, logs, error = (0, 0), [], type(exc).__name__
+            if error:
+                failed_ranges.append(chunk_range)
+                rpc_errors.append(str(error)[:180])
+            else:
+                raw_logs.extend(logs)
+        if pending:
+            rpc_errors.append(f"scan deadline reached with {len(pending)} chunk(s) unfinished")
+
+        events = []
+        senders = set()
+        total_raw = 0
+        seen_logs = set()
+        for log in raw_logs:
+            if not isinstance(log, dict) or log.get("removed"):
+                continue
+            txhash = str(log.get("transactionHash") or "")
+            log_index = oracle_hex_int(log.get("logIndex")) or 0
+            dedupe_key = (txhash, log_index)
+            if dedupe_key in seen_logs:
+                continue
+            seen_logs.add(dedupe_key)
+            topics = log.get("topics") or []
+            if len(topics) < 3:
+                continue
+            sender = "0x" + str(topics[1])[-40:].lower()
+            amount_raw = oracle_hex_int(log.get("data")) or 0
+            block_number = oracle_hex_int(log.get("blockNumber"))
+            timestamp = oracle_hex_int(log.get("blockTimestamp"))
+            senders.add(sender)
+            total_raw += amount_raw
+            events.append({"sender": sender, "amount_raw": amount_raw, "block_number": block_number, "timestamp": timestamp, "transaction_hash": txhash, "log_index": log_index})
+        events.sort(key=lambda x: (x["block_number"] or 0, x["log_index"]))
+
+        async def fill_timestamp(event: dict[str, Any]) -> None:
+            if event.get("timestamp") or event.get("block_number") is None:
+                return
+            block, error = await oracle_rpc(client, "eth_getBlockByNumber", [hex(event["block_number"]), False], retries=0)
+            if isinstance(block, dict):
+                event["timestamp"] = oracle_hex_int(block.get("timestamp"))
+            elif error:
+                rpc_errors.append("block timestamp lookup: " + str(error)[:140])
+
+        if events:
+            await asyncio.gather(fill_timestamp(events[0]), fill_timestamp(events[-1]))
+
+        def iso(ts: int | None) -> str | None:
+            return datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None
+
+        first_event = events[0] if events else None
+        last_event = events[-1] if events else None
+        first_ts = first_event.get("timestamp") if first_event else None
+        last_ts = last_event.get("timestamp") if last_event else None
+        span_days = round((last_ts - first_ts) / 86400, 3) if first_ts and last_ts else 0.0
+        volume = (Decimal(total_raw) / Decimal(1_000_000)).quantize(Decimal("0.000001"))
+        evidence.update({
+            "checked": True,
+            "scan_window": {
+                "from_block": start,
+                "to_block": latest,
+                "blocks_in_window": latest - start + 1,
+                "chunk_size_max_blocks": 20000,
+                "chunk_count": len(ranges),
+                "chunks_completed": len(done) - len(failed_ranges),
+                "chunks_failed": len(failed_ranges) + len(pending),
+                "scan_complete": not failed_ranges and not pending,
+            },
+            "transfer_count": len(events),
+            "distinct_senders": len(senders),
+            "unique_senders": sorted(senders)[:25],
+            "total_volume_raw": str(total_raw),
+            "total_volume_usdc": float(volume),
+            "first_settlement": {"block": first_event.get("block_number"), "timestamp": iso(first_ts), "transaction_hash": first_event.get("transaction_hash")} if first_event else None,
+            "last_settlement": {"block": last_event.get("block_number"), "timestamp": iso(last_ts), "transaction_hash": last_event.get("transaction_hash")} if last_event else None,
+            "settlement_span_days": span_days,
+            "sample_transactions": [x["transaction_hash"] for x in events[-5:]],
+            "rpc_errors": list(dict.fromkeys(rpc_errors))[:8],
+        })
+        return evidence
+
+
+def empty_oracle_report(target: str, reason: str) -> dict[str, Any]:
+    return {
+        "target": target,
+        "verdict": "unverified",
+        "confidence": 5,
+        "signals": [{"name": "oracle_execution", "direction": "negative", "detail": reason}],
+        "settlement_evidence": {"checked": False, "error": reason},
+        "payment_requirements": {"valid": False, "parseable": False},
+        "methodology": "Unpaid x402 probe plus bounded chunked Base USDC settlement evidence.",
+        "limitations": "The oracle could not complete enough evidence collection to verify this endpoint.",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/x402/oracle")
+async def x402_trust_oracle(url: str = Query(..., min_length=4, max_length=2048)):
+    target, error = validate_target(url)
+    if error or not target:
+        if error == "hostname does not resolve":
+            raw = url.strip()
+            unresolved_target = urlparse(raw if "://" in raw else "https://" + raw).geturl()
+            return empty_oracle_report(unresolved_target, "target unreachable: hostname does not resolve")
+        return JSONResponse({"error": error or "invalid target"}, status_code=400)
+    try:
+        probe = await probe_x402_target(target)
+    except Exception as exc:
+        return empty_oracle_report(target, "probe execution failed: " + type(exc).__name__)
+
+    requirements = probe.get("payment_requirements") or {}
+    pay_to = str(requirements.get("payTo") or "")
+    if probe.get("probe_ok") and valid_evm(pay_to):
+        try:
+            settlement = await scan_usdc_settlements(pay_to)
+        except Exception as exc:
+            settlement = {"checked": False, "payTo": pay_to, "error": "settlement scan failed: " + type(exc).__name__, "transfer_count": 0, "distinct_senders": 0}
+    else:
+        settlement = {"checked": False, "payTo": pay_to or None, "error": "no valid payTo address available from parseable payment requirements", "transfer_count": 0, "distinct_senders": 0}
+
+    signals = []
+    score = 0
+
+    def add_signal(name: str, direction: str, detail: str, points: int = 0) -> None:
+        nonlocal score
+        score += points
+        signals.append({"name": name, "direction": direction, "detail": detail})
+
+    is_402 = bool(probe.get("is_402"))
+    req_valid = bool(requirements.get("valid"))
+    scan_complete = bool((settlement.get("scan_window") or {}).get("scan_complete"))
+    transfer_count = int(settlement.get("transfer_count") or 0)
+    distinct_senders = int(settlement.get("distinct_senders") or 0)
+    span_days = float(settlement.get("settlement_span_days") or 0)
+    last_iso = ((settlement.get("last_settlement") or {}).get("timestamp"))
+    recency_days = None
+    if last_iso:
+        try:
+            recency_days = max(0.0, (datetime.now(timezone.utc) - datetime.fromisoformat(last_iso)).total_seconds() / 86400)
+        except Exception:
+            recency_days = None
+
+    if not probe.get("probe_ok"):
+        add_signal("target_reachability", "negative", "target could not be reached within the 15 second probe budget: " + str(probe.get("error") or "unknown error"))
+    elif is_402:
+        add_signal("unpaid_probe_status", "positive", "unpaid probe returned HTTP 402", 15)
+    else:
+        add_signal("unpaid_probe_status", "negative", f"unpaid probe returned HTTP {probe.get('status')} instead of the x402 payment challenge status 402")
+
+    if requirements.get("parseable"):
+        add_signal("payment_requirements_parseable", "positive", "payment requirements were parseable from the unpaid challenge", 10)
+    else:
+        add_signal("payment_requirements_parseable", "negative", "payment requirements could not be parsed from the response headers or body")
+    if req_valid:
+        add_signal("payment_requirements_core_fields", "positive", "scheme, network, asset, amount, and valid payTo are present", 15)
+    else:
+        add_signal("payment_requirements_core_fields", "negative", "one or more core payment requirement fields are missing or payTo is invalid")
+    if str(requirements.get("network") or "") == "eip155:8453":
+        add_signal("base_mainnet_network", "positive", "payment requirement advertises Base mainnet", 5)
+    elif requirements.get("network"):
+        add_signal("base_mainnet_network", "neutral", f"payment requirement advertises {requirements.get('network')}, while settlement evidence is always checked on Base mainnet")
+    if str(requirements.get("asset") or "").lower() == BASE_USDC_ADDRESS.lower():
+        add_signal("base_usdc_asset", "positive", "payment requirement uses canonical Base USDC", 5)
+    elif requirements.get("asset"):
+        add_signal("base_usdc_asset", "neutral", "payment requirement uses a non-USDC asset; Base USDC history is still assessed for payTo context")
+    if valid_evm(pay_to):
+        add_signal("payto_address_format", "positive", "payTo is a syntactically valid EVM address", 5)
+
+    if not settlement.get("checked"):
+        add_signal("settlement_scan", "negative", str(settlement.get("error") or "settlement scan did not run"))
+    elif scan_complete:
+        add_signal("settlement_scan", "positive", "Base USDC eth_getLogs scan completed all chunks in the bounded window", 5)
+    else:
+        add_signal("settlement_scan", "negative", "Base USDC scan was partial because one or more chunks or RPC calls failed")
+
+    if transfer_count >= 10:
+        add_signal("settlement_count", "positive", f"{transfer_count} inbound USDC settlement transfers observed", 20)
+    elif transfer_count >= 3:
+        add_signal("settlement_count", "positive", f"{transfer_count} inbound USDC settlement transfers observed", 12)
+    elif transfer_count >= 1:
+        add_signal("settlement_count", "positive", f"{transfer_count} inbound USDC settlement transfer observed", 6)
+    else:
+        add_signal("settlement_count", "negative", "no inbound USDC settlement transfers observed in the scanned window")
+
+    if distinct_senders >= 5:
+        add_signal("payer_breadth", "positive", f"{distinct_senders} distinct settlement senders observed", 20)
+    elif distinct_senders >= 2:
+        add_signal("payer_breadth", "positive", f"{distinct_senders} distinct settlement senders observed", 12)
+    elif distinct_senders == 1:
+        add_signal("payer_breadth", "neutral", "only one distinct settlement sender observed", 5)
+    else:
+        add_signal("payer_breadth", "negative", "no distinct settlement senders observed")
+
+    if transfer_count:
+        if span_days >= 2:
+            add_signal("settlement_history_span", "positive", f"settlements span approximately {span_days:.2f} days within the scanned window", 10)
+        elif span_days >= 0.5:
+            add_signal("settlement_history_span", "positive", f"settlements span approximately {span_days:.2f} days", 5)
+        else:
+            add_signal("settlement_history_span", "neutral", "observed settlements are concentrated in a very short time span")
+        if recency_days is not None and recency_days <= 1:
+            add_signal("settlement_recency", "positive", "most recent observed settlement is less than one day old", 10)
+        elif recency_days is not None and recency_days <= 7:
+            add_signal("settlement_recency", "positive", f"most recent observed settlement is about {recency_days:.1f} days old", 6)
+        elif recency_days is not None:
+            add_signal("settlement_recency", "neutral", f"most recent observed settlement is about {recency_days:.1f} days old")
+
+    recent_enough = recency_days is not None and recency_days <= 7
+    if not probe.get("probe_ok") or not is_402 or not req_valid or not settlement.get("checked") or transfer_count == 0:
+        verdict = "unverified"
+    elif transfer_count >= 10 and distinct_senders >= 5 and span_days >= 1.5 and recent_enough and scan_complete:
+        verdict = "established"
+    else:
+        verdict = "emerging"
+
+    confidence = max(5, min(92, score))
+    if verdict == "established":
+        confidence = max(80, confidence)
+    elif verdict == "emerging":
+        confidence = min(confidence, 74)
+    else:
+        confidence = min(confidence, 45)
+    if not scan_complete:
+        confidence = min(confidence, 70)
+
+    blocks = (settlement.get("scan_window") or {}).get("blocks_in_window") or X402_ORACLE_SCAN_BLOCKS
+    return {
+        "target": target,
+        "verdict": verdict,
+        "confidence": confidence,
+        "signals": signals,
+        "settlement_evidence": settlement,
+        "payment_requirements": requirements,
+        "probe": {k: probe.get(k) for k in ["status", "final_url", "elapsed_ms", "is_402", "payment_required_source", "error"] if probe.get(k) is not None},
+        "methodology": "Perform an unpaid GET probe and require an HTTP 402 challenge with parseable x402 payment requirements; extract scheme, network, payTo, asset, amount, and timeout. Then scan inbound Transfer events of canonical Base USDC to the advertised payTo using eth_getLogs in non-overlapping chunks of at most 20,000 blocks. The verdict combines protocol validity, settlement count, distinct payer breadth, settlement recency/history span, and scan completeness.",
+        "limitations": f"Settlement evidence is a bounded recent Base scan of approximately {blocks} blocks, not a guaranteed all-time accounting; partial RPC failures lower confidence. Inbound USDC transfers prove that the payTo received value, but transfer senders may be payers, facilitators, smart wallets, or aggregators rather than unique end users; they do not prove service quality, correct fulfillment, honest operator behavior, identity, legality, or refund reliability. Public RPC data and unauthenticated endpoint probes can be incomplete or manipulated.",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
     }
 
 

@@ -65,6 +65,7 @@ Current production catalog:
 | `GET /web/read` | $0.001 | Robots-aware public webpage reader |
 | `GET /stock/quote` | $0.002 | Equity quote snapshot from public Yahoo Finance data |
 | `GET /intel/token` | $0.01 | Token liquidity/market intelligence from public DexScreener data |
+| `GET /x402/oracle` | $0.01 | x402 endpoint trust oracle: payment-challenge validation plus Base USDC settlement evidence |
 | `GET /intel/wallet-risk` | $0.01 | Base wallet intelligence and transparent heuristic risk scoring |
 | `GET /scan/contract/deep` | $0.05 | Premium Base contract bytecode/indexer intelligence |
 | `GET /intel/crypto` | $0.001 | CoinGecko crypto market snapshot with transparent public-source labeling |
