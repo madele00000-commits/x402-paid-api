@@ -55,6 +55,7 @@ tool('domain_check', '$0.002', 'Fast domain security/reputation check.', { domai
 tool('scan_headers_free', 'free', 'Free shallow security-header discovery scan for a URL.', { url: z.string().url() }, '/scan/headers/free');
 tool('scan_headers', '$0.25', 'Deep security headers, TLS, cookie, fingerprint and exposed-file metadata scan.', { url: z.string().url() }, '/scan/headers');
 tool('token_intel', '$0.05', 'Higher-value token intelligence for a contract and chain.', { address: z.string(), chain: z.string().default('base') }, '/intel/token');
+tool('token_verdict', '$0.02', 'Premium composite token decision verdict combining market, bytecode, and metadata evidence.', { address: z.string(), chain: z.string().default('base') }, '/intel/token/verdict');
 tool('wallet_risk', '$0.25', 'Wallet risk and behavioral intelligence for an EVM address.', { address: z.string() }, '/intel/wallet-risk');
 tool('github_repo_intel', '$0.15', 'Repository intelligence and maintenance/security signals for owner/repo.', { repo: z.string().describe('owner/repo') }, '/intel/github-repo');
 

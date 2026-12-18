@@ -53,6 +53,7 @@ MICRO_PRICE = os.getenv("MICRO_PRICE", "$0.001")
 UUID_PRICE = os.getenv("UUID_PRICE", "$0.001")
 EXTRACT_PRICE = os.getenv("EXTRACT_PRICE", "$0.002")
 TOKEN_INTEL_PRICE = os.getenv("TOKEN_INTEL_PRICE", "$0.01")
+TOKEN_VERDICT_PRICE = os.getenv("TOKEN_VERDICT_PRICE", "$0.02")
 GAS_PRICE = os.getenv("GAS_PRICE", "$0.01")
 TX_DECODE_PRICE = os.getenv("TX_DECODE_PRICE", "$0.002")
 RECEIPT_VERIFY_PRICE = os.getenv("RECEIPT_VERIFY_PRICE", "$0.01")
@@ -121,6 +122,16 @@ routes = {
         "extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"},input_schema={"type":"object","properties":{"address":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"address":"0x...","bytecode":{},"index_metadata":{},"risk_score":10})),
     },
     "GET /intel/token": {"accepts":{"scheme":"exact","price":TOKEN_INTEL_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"EVM token market and liquidity intelligence from public DexScreener data: pair liquidity, volume, transactions, price action, age, and transparent risk heuristics","mimeType":"application/json","serviceName":"Qodnai Token Liquidity Intelligence","tags":["crypto","token","liquidity","security","market-data"],"extensions":declare_discovery_extension(input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913","chain":"base"},input_schema={"type":"object","properties":{"address":{"type":"string"},"chain":{"type":"string"}},"required":["address"]},output=OutputConfig(example={"address":"0x...","chain":"base","risk_score":20,"pairs":[]}))},
+    "GET /intel/token/verdict": {
+        "accepts":{"scheme":"exact","price":TOKEN_VERDICT_PRICE,"network":NETWORK,"payTo":PAY_TO},
+        "description":"Premium composite token decision verdict combining DexScreener market liquidity, pair age, volume and transaction behavior with Base bytecode facts and ERC-20 metadata using transparent weighted signals",
+        "mimeType":"application/json","serviceName":"Qodnai Token Verdict","tags":["crypto","token","verdict","liquidity","smart-contract","intelligence","security"],
+        "extensions":declare_discovery_extension(
+            input={"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913","chain":"base"},
+            input_schema={"type":"object","properties":{"address":{"type":"string","pattern":"^0x[a-fA-F0-9]{40}$"},"chain":{"type":"string","default":"base"}},"required":["address"]},
+            output=OutputConfig(example={"verdict":"positive","confidence":88,"composite_score":84,"signals":[{"name":"liquidity_depth","weight":25,"value":{"liquidity_usd":1000000},"impact":20}],"raw_evidence":{"market":{},"contract":{},"token_metadata":{}},"methodology":"transparent weighted heuristic","limitations":[]}),
+        ),
+    },
     "GET /intel/crypto": {
         "accepts": {"scheme": "exact", "price": CRYPTO_PRICE, "network": NETWORK, "payTo": PAY_TO},
         "description": "Crypto market snapshot with spot prices, 24h change, market cap and source timestamp using public CoinGecko data",
@@ -627,6 +638,7 @@ MCP_TOOLS = [
     ("scan_headers_free", "Free shallow security-header discovery scan for a URL. Free.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/scan/headers/free"),
     ("scan_headers", f"Deep security headers, TLS, cookie, fingerprint and exposed-file metadata scan. Price {SCAN_PRICE}.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/scan/headers"),
     ("token_intel", f"Higher-value token intelligence for a contract and chain. Price {TOKEN_INTEL_PRICE}.", {"type":"object","properties":{"address":{"type":"string"},"chain":{"type":"string","default":"base"}},"required":["address"]}, "/intel/token"),
+    ("token_verdict", f"Premium composite token decision verdict combining market, bytecode, and metadata evidence. Price {TOKEN_VERDICT_PRICE}.", {"type":"object","properties":{"address":{"type":"string"},"chain":{"type":"string","default":"base"}},"required":["address"]}, "/intel/token/verdict"),
     ("wallet_risk", f"Wallet risk and behavioral intelligence for an EVM address. Price {WALLET_PRICE}.", {"type":"object","properties":{"address":{"type":"string"}},"required":["address"]}, "/intel/wallet-risk"),
     ("github_repo_intel", f"Repository intelligence and maintenance/security signals for owner/repo. Price {GITHUB_PRICE}.", {"type":"object","properties":{"repo":{"type":"string","description":"owner/repo"}},"required":["repo"]}, "/intel/github-repo"),
 ]
@@ -774,6 +786,7 @@ async def root() -> dict[str, Any]:
             "/intel/wallet-risk": {"price": WALLET_PRICE, "query": "address=0x..."},
             "/scan/contract/deep": {"price": DEEP_CONTRACT_PRICE, "query": "address=0x..."},
             "/intel/token": {"price": TOKEN_INTEL_PRICE, "query": "address=0x...&chain=base"},
+            "/intel/token/verdict": {"price": TOKEN_VERDICT_PRICE, "query": "address=0x...&chain=base"},
             "/intel/crypto": {"price": CRYPTO_PRICE, "query": "ids=bitcoin,ethereum&vs=usd"},
             "/intel/github-repo": {"price": GITHUB_PRICE, "query": "repo=vercel/next.js"},
             "/intel/webpage": {"price": WEBPAGE_PRICE, "query": "url=https://example.com"},
@@ -1417,6 +1430,417 @@ async def intel_token(address: str = Query(..., min_length=3, max_length=100), c
     return {"address":address.lower(),"requested_chain":chain_clean,"risk_score":score,"risk_findings":findings,"pair_count_returned":len(compact),"pairs":compact,"source":"DexScreener public API; heuristic analysis is transparent and not financial advice","retrieved_at":datetime.now(timezone.utc).isoformat()}
 
 
+@app.get("/intel/token/verdict")
+async def intel_token_verdict(address: str = Query(..., min_length=3, max_length=100), chain: str = Query("base", max_length=30)):
+    if not valid_evm(address):
+        return JSONResponse({"error": "address must be a 0x EVM contract address"}, status_code=400)
+    chain_clean = re.sub(r"[^a-z0-9-]", "", chain.lower()) or "base"
+    onchain_supported = chain_clean == "base"
+
+    async def market_lookup() -> dict[str, Any] | JSONResponse:
+        try:
+            async with httpx.AsyncClient(timeout=12, headers={"User-Agent":"QodnaiTokenVerdict/0.1"}) as c:
+                r = await c.get(f"https://api.dexscreener.com/latest/dex/tokens/{address}")
+            if r.status_code != 200:
+                return JSONResponse({"error":"DexScreener lookup failed","status":r.status_code}, status_code=502)
+            raw_pairs = (r.json().get("pairs") or [])
+        except Exception as e:
+            return JSONResponse({"error":"token intelligence provider unavailable","detail":type(e).__name__+": "+str(e)[:120]}, status_code=502)
+        chain_matches = [p for p in raw_pairs if (p.get("chainId") or "").lower() == chain_clean]
+        scoped_pairs = chain_matches or raw_pairs
+        target = address.lower()
+        base_pairs = [p for p in scoped_pairs if (p.get("baseToken") or {}).get("address", "").lower() == target]
+        quote_pairs = [p for p in scoped_pairs if (p.get("quoteToken") or {}).get("address", "").lower() == target]
+        if base_pairs:
+            evaluated_pairs, target_role = base_pairs, "base"
+        elif quote_pairs:
+            evaluated_pairs, target_role = quote_pairs, "quote"
+        else:
+            evaluated_pairs, target_role = scoped_pairs, "unknown"
+        evaluated_pairs = sorted(evaluated_pairs, key=lambda p: float((p.get("liquidity") or {}).get("usd") or 0), reverse=True)
+        compact = []
+        for p in evaluated_pairs[:5]:
+            compact.append({"dex":p.get("dexId"),"chain":p.get("chainId"),"pairAddress":p.get("pairAddress"),"baseToken":p.get("baseToken"),"quoteToken":p.get("quoteToken"),"priceUsd":p.get("priceUsd"),"liquidityUsd":(p.get("liquidity") or {}).get("usd"),"volume":p.get("volume"),"txns":p.get("txns"),"priceChange":p.get("priceChange"),"pairCreatedAt":p.get("pairCreatedAt"),"url":p.get("url")})
+        return {
+            "pairs": compact,
+            "target_token_role": target_role,
+            "pair_count_scoped": len(scoped_pairs),
+            "pair_count_evaluated": len(evaluated_pairs),
+            "pair_count_target_base": len(base_pairs),
+            "pair_count_target_quote": len(quote_pairs),
+            "chain_filter_fallback": bool(raw_pairs) and not chain_matches,
+        }
+
+    async def collect():
+        calls = [market_lookup()]
+        if onchain_supported:
+            calls.extend([scan_contract(address=address), chain_token(address=address)])
+        return await asyncio.gather(*calls, return_exceptions=True)
+
+    def unpack(value: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        if isinstance(value, Exception):
+            return None, {"error": type(value).__name__, "detail": str(value)[:160]}
+        if isinstance(value, JSONResponse):
+            try:
+                body = json.loads(value.body.decode(errors="replace"))
+            except Exception:
+                body = value.body.decode(errors="replace")
+            return None, {"status_code": value.status_code, "body": body}
+        return value, None
+
+    results = await collect()
+    market, market_error = unpack(results[0])
+    contract = metadata = None
+    contract_error = metadata_error = None
+    if onchain_supported:
+        contract, contract_error = unpack(results[1])
+        metadata, metadata_error = unpack(results[2])
+
+    market_lookup_ok = isinstance(market, dict)
+    contract_lookup_ok = isinstance(contract, dict) if onchain_supported else False
+    metadata_lookup_ok = isinstance(metadata, dict) if onchain_supported else False
+    market = market or {}
+    contract = contract or {}
+    metadata = metadata or {}
+
+    def number(value: Any) -> float:
+        try:
+            return float(value or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    pairs = market.get("pairs") or []
+    best = pairs[0] if pairs else {}
+    liquidity = number(best.get("liquidityUsd"))
+    volume_24h = number((best.get("volume") or {}).get("h24"))
+    txns_24h = (best.get("txns") or {}).get("h24") or {}
+    buys = int(number(txns_24h.get("buys")))
+    sells = int(number(txns_24h.get("sells")))
+    total_txns = buys + sells
+    volume_liquidity_ratio = volume_24h / liquidity if liquidity > 0 else None
+    created_ms = number(best.get("pairCreatedAt"))
+    pair_age_days = round(max(0.0, time.time() - created_ms / 1000) / 86400, 1) if created_ms else None
+    selected_pair_chain = (best.get("chain") or "").lower() or None
+    chain_exact_match = (selected_pair_chain == chain_clean) if selected_pair_chain else None
+    price_change_24h = (best.get("priceChange") or {}).get("h24")
+    target_token_role = market.get("target_token_role") or ("unknown" if pairs else None)
+    market_risk_findings = []
+    if market_lookup_ok:
+        if not pairs:
+            market_risk_findings.append({"severity":"high","kind":"no_indexed_liquidity","detail":"no DexScreener pair found for requested chain/token"})
+        if liquidity and liquidity < 10000:
+            market_risk_findings.append({"severity":"high","kind":"thin_liquidity","detail":f"deepest evaluated pair liquidity about ${liquidity:,.0f}"})
+        if target_token_role == "base" and liquidity and volume_24h / liquidity > 5:
+            market_risk_findings.append({"severity":"medium","kind":"volume_liquidity_outlier","detail":"24h volume is more than 5x liquidity; inspect wash-trading or manipulation risk"})
+        if target_token_role == "base" and sells > buys * 2 and sells > 10:
+            market_risk_findings.append({"severity":"medium","kind":"sell_pressure","detail":f"24h sells ({sells}) more than twice buys ({buys})"})
+        if target_token_role == "quote":
+            market_risk_findings.append({"severity":"medium","kind":"quote_asset_only","detail":"indexed liquidity was found only with the token as quote asset; direct target-token price and buy/sell evidence is weak"})
+
+    is_contract = contract.get("is_contract")
+    bytecode_size = contract.get("bytecode_size_bytes")
+    proxy_patterns = contract.get("proxy_patterns") or []
+    opcode_indicators = contract.get("opcode_indicators") or {}
+    metadata_complete = bool(metadata.get("name") and metadata.get("symbol") and metadata.get("decimals") is not None and metadata.get("total_supply_raw") is not None)
+    metadata_partial = bool(metadata.get("name") or metadata.get("symbol") or metadata.get("decimals") is not None or metadata.get("total_supply_raw") is not None)
+
+    signals = []
+    composite_score = 45
+
+    def add_signal(name: str, weight: int, value: Any, impact: float, explanation: str) -> None:
+        nonlocal composite_score
+        rounded = int(round(impact))
+        composite_score += rounded
+        signals.append({
+            "name": name,
+            "weight": weight,
+            "value": value,
+            "impact": rounded,
+            "direction": "positive" if rounded > 0 else "negative" if rounded < 0 else "neutral",
+            "explanation": explanation,
+        })
+
+    if not market_lookup_ok:
+        add_signal("market_data_availability", 10, {"lookup_ok": False, "error": market_error}, 0, "market evidence unavailable, so no positive or negative market adjustment was applied")
+    elif not pairs:
+        add_signal("indexed_market_presence", 30, {"pairs_found": 0, "requested_chain": chain_clean}, -30, "no indexed DexScreener pair was found for this token/chain")
+    else:
+        presence_impact = 12 if len(pairs) >= 3 else 9 if len(pairs) == 2 else 6
+        if target_token_role == "quote":
+            presence_impact = presence_impact // 2
+        elif target_token_role == "unknown":
+            presence_impact = min(2, presence_impact)
+        presence_note = {
+            "base": "token has indexed public market pairs where it is the priced base asset",
+            "quote": "token has indexed public market pairs only as the quote asset; direct price-demand evidence is weaker",
+            "unknown": "token role in indexed pairs could not be confirmed",
+        }.get(target_token_role, "token has indexed public market pairs")
+        add_signal("indexed_market_presence", 15, {"pairs_found": len(pairs), "selected_pair_chain": selected_pair_chain, "target_token_role": target_token_role}, presence_impact, presence_note)
+
+    if pairs:
+        if liquidity >= 1_000_000:
+            liquidity_impact, liquidity_note = 20, "deepest pair has institutional-scale visible liquidity"
+        elif liquidity >= 100_000:
+            liquidity_impact, liquidity_note = 14, "deepest pair has substantial visible liquidity"
+        elif liquidity >= 10_000:
+            liquidity_impact, liquidity_note = 6, "deepest pair clears only a minimal liquidity threshold"
+        elif liquidity > 0:
+            liquidity_impact, liquidity_note = -18, "deepest pair liquidity is thin enough for severe slippage/manipulation risk"
+        else:
+            liquidity_impact, liquidity_note = -20, "indexed pair reports no measurable USD liquidity"
+        add_signal("liquidity_depth", 25, {"liquidity_usd": liquidity}, liquidity_impact, liquidity_note)
+
+        if target_token_role == "quote":
+            ratio_impact, ratio_note = 0, "volume/liquidity turnover measures the counter-asset when the target token is only the quote asset, so it was not scored"
+        elif liquidity <= 0:
+            ratio_impact, ratio_note = -8, "volume cannot be evaluated against zero reported liquidity"
+        elif volume_24h <= 0:
+            ratio_impact, ratio_note = -5, "pair reports no 24h volume"
+        elif 0.05 <= volume_liquidity_ratio <= 2:
+            ratio_impact, ratio_note = 10, "24h turnover is within a comparatively normal range"
+        elif volume_liquidity_ratio < 0.05:
+            ratio_impact, ratio_note = 2, "24h turnover is low but not inherently disqualifying"
+        elif volume_liquidity_ratio <= 5:
+            ratio_impact, ratio_note = 4, "24h turnover is elevated; manipulation is not ruled out"
+        else:
+            ratio_impact, ratio_note = -10, "24h volume is more than 5x liquidity, a wash-trading/manipulation warning pattern"
+        add_signal("volume_liquidity_profile", 15, {"volume_24h_usd": volume_24h, "volume_liquidity_ratio": round(volume_liquidity_ratio, 3) if volume_liquidity_ratio is not None else None, "target_token_role": target_token_role}, ratio_impact, ratio_note)
+
+        if pair_age_days is None:
+            age_impact, age_note = 0, "pair creation timestamp unavailable"
+        elif pair_age_days >= 365:
+            age_impact, age_note = 12, "deepest pair is older than one year"
+        elif pair_age_days >= 90:
+            age_impact, age_note = 10, "deepest pair has survived at least 90 days"
+        elif pair_age_days >= 30:
+            age_impact, age_note = 6, "deepest pair has survived at least 30 days"
+        elif pair_age_days >= 7:
+            age_impact, age_note = 1, "pair is young and lacks market history"
+        elif pair_age_days >= 2:
+            age_impact, age_note = -7, "pair is only a few days old"
+        else:
+            age_impact, age_note = -12, "pair is less than two days old"
+        add_signal("pair_age", 15, {"age_days": pair_age_days, "pair_created_at": best.get("pairCreatedAt")}, age_impact, age_note)
+
+        if target_token_role == "quote":
+            activity_impact, activity_note = 0, "transaction count measures counter-asset trading when the target token is only the quote asset, so it was not scored"
+        elif total_txns >= 1000:
+            activity_impact, activity_note = 12, "high 24h transaction count indicates broad visible market activity"
+        elif total_txns >= 100:
+            activity_impact, activity_note = 9, "meaningful 24h transaction count"
+        elif total_txns >= 20:
+            activity_impact, activity_note = 4, "modest 24h transaction count"
+        elif total_txns > 0:
+            activity_impact, activity_note = 1, "very low 24h transaction count"
+        else:
+            activity_impact, activity_note = -8, "no 24h transactions reported on deepest pair"
+        add_signal("transaction_activity", 15, {"buys_24h": buys, "sells_24h": sells, "total_24h": total_txns, "target_token_role": target_token_role}, activity_impact, activity_note)
+
+        if target_token_role == "quote":
+            pressure_impact, pressure_note = 0, "buy/sell labels describe the counter-asset when the target token is only the quote asset, so imbalance was not scored"
+        elif sells > buys * 2 and sells > 10:
+            pressure_impact, pressure_note = -8, "24h sell count is more than twice the buy count"
+        elif total_txns >= 20:
+            pressure_impact, pressure_note = 2, "no extreme sell-count imbalance observed"
+        else:
+            pressure_impact, pressure_note = 0, "transaction count too low to assess buy/sell balance"
+        add_signal("buy_sell_balance", 10, {"buys_24h": buys, "sells_24h": sells, "target_token_role": target_token_role}, pressure_impact, pressure_note)
+
+    if onchain_supported:
+        if not contract_lookup_ok:
+            add_signal("contract_existence", 30, {"lookup_ok": False, "error": contract_error}, 0, "contract bytecode evidence unavailable, so no adjustment was applied")
+        elif is_contract is not True:
+            add_signal("contract_existence", 30, {"is_contract": is_contract, "bytecode_size_bytes": bytecode_size}, -30, "no contract bytecode exists at this address on Base")
+        else:
+            add_signal("contract_existence", 30, {"is_contract": True, "bytecode_size_bytes": bytecode_size}, 8, "contract bytecode exists at the address on Base")
+
+        if contract_lookup_ok and is_contract is True:
+            proxy_impact = -7 if proxy_patterns else 2
+            proxy_note = "proxy-like bytecode requires separate implementation review" if proxy_patterns else "no common proxy bytecode pattern observed"
+            add_signal("proxy_pattern", 10, {"patterns": proxy_patterns}, proxy_impact, proxy_note)
+
+            sensitive = []
+            opcode_impact = 0
+            if opcode_indicators.get("selfdestruct_opcode_present"):
+                sensitive.append("selfdestruct")
+                opcode_impact -= 10
+            if opcode_indicators.get("delegatecall_opcode_present"):
+                sensitive.append("delegatecall")
+                opcode_impact -= 8
+            if opcode_indicators.get("create_opcode_present"):
+                sensitive.append("create")
+                opcode_impact -= 2
+            if opcode_indicators.get("create2_opcode_present"):
+                sensitive.append("create2")
+                opcode_impact -= 2
+            opcode_impact = max(-15, opcode_impact) if sensitive else 2
+            add_signal("sensitive_opcodes", 15, opcode_indicators, opcode_impact, "sensitive opcode indicators observed: " + ", ".join(sensitive) if sensitive else "no sensitive opcode indicators observed")
+
+        if not metadata_lookup_ok:
+            metadata_impact = -6 if is_contract is True else 0
+            metadata_note = "token metadata could not be resolved despite contract bytecode" if is_contract is True else "metadata unavailable because no token contract was confirmed"
+        elif metadata_complete:
+            metadata_impact, metadata_note = 8, "name, symbol, decimals, and total supply all resolved on-chain"
+        elif metadata_partial:
+            metadata_impact, metadata_note = 1, "only partial ERC-20 metadata resolved on-chain"
+        else:
+            metadata_impact, metadata_note = -6, "contract exists but standard ERC-20 metadata did not resolve"
+        add_signal("token_metadata", 10, {"lookup_ok": metadata_lookup_ok, "name": metadata.get("name"), "symbol": metadata.get("symbol"), "decimals": metadata.get("decimals"), "total_supply_raw": metadata.get("total_supply_raw")}, metadata_impact, metadata_note)
+
+        if metadata_complete and pairs:
+            dex_symbols = {str((best.get("baseToken") or {}).get("symbol") or "").lower(), str((best.get("quoteToken") or {}).get("symbol") or "").lower()}
+            symbol_match = str(metadata.get("symbol") or "").lower() in dex_symbols
+            add_signal("market_metadata_consistency", 8, {"onchain_symbol": metadata.get("symbol"), "dex_symbols": sorted(x for x in dex_symbols if x)}, 4 if symbol_match else -5, "on-chain symbol is consistent with the deepest indexed pair" if symbol_match else "on-chain symbol does not match either token symbol on the deepest indexed pair")
+
+    if market_lookup_ok and not pairs:
+        composite_score = min(composite_score, 28)
+    if not market_lookup_ok:
+        composite_score = min(composite_score, 55)
+    if not onchain_supported:
+        composite_score = min(composite_score, 60)
+    if onchain_supported and (not contract_lookup_ok or not metadata_lookup_ok):
+        composite_score = min(composite_score, 65)
+    if is_contract is False:
+        composite_score = min(composite_score, 20)
+    composite_score = max(0, min(100, composite_score))
+
+    if composite_score < 30:
+        verdict = "avoid"
+    elif composite_score < 50:
+        verdict = "caution"
+    elif composite_score < 70:
+        verdict = "neutral"
+    else:
+        verdict = "positive"
+
+    confidence = 20
+    if market_lookup_ok:
+        confidence += 25 if pairs else 15
+    if onchain_supported:
+        if contract_lookup_ok:
+            confidence += 20
+        if metadata_lookup_ok:
+            confidence += 20 if metadata_complete else 12
+        elif metadata_error and metadata_error.get("status_code") == 404:
+            confidence += 8
+    if pairs:
+        if pair_age_days is not None:
+            confidence += 5
+        if total_txns or volume_24h:
+            confidence += 5
+        if chain_exact_match is True:
+            confidence += 5
+        elif chain_exact_match is False:
+            confidence -= 10
+    if market_lookup_ok and contract_lookup_ok and metadata_lookup_ok:
+        confidence += 5
+    if not market_lookup_ok:
+        confidence = min(confidence, 55)
+    if onchain_supported and not contract_lookup_ok:
+        confidence = min(confidence, 70)
+    if onchain_supported and not metadata_lookup_ok:
+        confidence = min(confidence, 75)
+    if not onchain_supported:
+        confidence = min(confidence, 50)
+    if target_token_role == "quote":
+        confidence = min(confidence, 75)
+    elif target_token_role == "unknown" and pairs:
+        confidence = min(confidence, 65)
+    confidence = max(5, min(95, confidence))
+
+    positive_reasons = [x["explanation"] for x in sorted((s for s in signals if s["impact"] > 0), key=lambda s: s["impact"], reverse=True)[:3]]
+    negative_reasons = [x["explanation"] for x in sorted((s for s in signals if s["impact"] < 0), key=lambda s: s["impact"])[:3]]
+    limitations = [
+        "Transparent heuristic decision support only; not financial advice, a security audit, or a guarantee of safety or profit.",
+        "DexScreener covers only indexed public liquidity and can lag new pairs or include manipulated volume/transaction activity.",
+        "Bytecode opcode indicators do not prove reachability or exploitability; proxy implementations must be reviewed separately.",
+        "Free public RPC and market-data providers can be incomplete, rate-limited, or temporarily inconsistent.",
+        "Confidence measures evidence coverage and internal completeness, not the probability that the verdict is correct.",
+    ]
+    if not onchain_supported:
+        limitations.append("Composite on-chain bytecode and ERC-20 metadata evidence is currently collected only for Base; non-base chains receive a market-only, lower-confidence verdict.")
+    if target_token_role == "quote":
+        limitations.append("The token was found only as the quote asset in indexed pairs, so volume, transaction, and buy/sell fields primarily describe counter-asset trading and were not treated as direct demand for this token.")
+    elif target_token_role == "unknown" and pairs:
+        limitations.append("The token's base/quote role in indexed pairs could not be confirmed, so market evidence was heavily discounted.")
+
+    return {
+        "address": address.lower(),
+        "chain": chain_clean,
+        "verdict": verdict,
+        "confidence": confidence,
+        "composite_score": composite_score,
+        "signals": signals,
+        "verdict_reasons": {"supporting": positive_reasons, "risk": negative_reasons},
+        "raw_evidence": {
+            "market": {
+                "provider": "DexScreener public API",
+                "lookup_ok": market_lookup_ok,
+                "requested_chain": chain_clean,
+                "selected_pair_chain": selected_pair_chain,
+                "chain_exact_match": chain_exact_match,
+                "chain_filter_fallback": market.get("chain_filter_fallback"),
+                "target_token_role": target_token_role,
+                "pair_count_returned": len(pairs),
+                "pair_count_scoped": market.get("pair_count_scoped"),
+                "pair_count_evaluated": market.get("pair_count_evaluated"),
+                "pair_count_target_base": market.get("pair_count_target_base"),
+                "pair_count_target_quote": market.get("pair_count_target_quote"),
+                "selected_pair": {
+                    "dex": best.get("dex"),
+                    "pair_address": best.get("pairAddress"),
+                    "url": best.get("url"),
+                    "price_usd": best.get("priceUsd"),
+                    "liquidity_usd": liquidity,
+                    "volume_24h_usd": volume_24h,
+                    "volume_liquidity_ratio": round(volume_liquidity_ratio, 3) if volume_liquidity_ratio is not None else None,
+                    "txns_24h": {"buys": buys, "sells": sells, "total": total_txns},
+                    "price_change_24h_percent": price_change_24h,
+                    "pair_created_at": best.get("pairCreatedAt"),
+                    "pair_age_days": pair_age_days,
+                    "base_token": best.get("baseToken"),
+                    "quote_token": best.get("quoteToken"),
+                } if best else None,
+                "risk_findings": market_risk_findings,
+                "error": market_error,
+            },
+            "contract": {
+                "provider": "public Base RPC eth_getCode",
+                "network": "base-mainnet" if onchain_supported else None,
+                "supported_for_requested_chain": onchain_supported,
+                "lookup_ok": contract_lookup_ok,
+                "is_contract": is_contract,
+                "bytecode_size_bytes": bytecode_size,
+                "proxy_patterns": proxy_patterns,
+                "opcode_indicators": opcode_indicators,
+                "risk_notes": contract.get("risk_notes") or [],
+                "error": contract_error,
+            },
+            "token_metadata": {
+                "provider": "public Base RPC eth_call",
+                "network": "base-mainnet" if onchain_supported else None,
+                "supported_for_requested_chain": onchain_supported,
+                "lookup_ok": metadata_lookup_ok,
+                "name": metadata.get("name"),
+                "symbol": metadata.get("symbol"),
+                "decimals": metadata.get("decimals"),
+                "total_supply_raw": metadata.get("total_supply_raw"),
+                "error": metadata_error,
+            },
+        },
+        "methodology": {
+            "summary": "A transparent weighted heuristic starts at 45/100, applies every signed signal impact shown in the response, caps the result to 0-100, and degrades outcomes when core evidence is missing.",
+            "market_selection": "DexScreener pairs are restricted to the requested chain when possible. Pairs where the target token is the priced base asset are preferred; quote-only matches are explicitly marked and their volume, transaction, and buy/sell fields are not scored as direct target-token demand.",
+            "verdict_bands": {"avoid": "0-29", "caution": "30-49", "neutral": "50-69", "positive": "70-100"},
+            "signal_semantics": "weight is the maximum designed absolute point contribution for that evidence category; impact is the signed points actually applied; positive impacts support the token and negative impacts count against it.",
+            "confidence_semantics": "0-100 evidence-coverage score based on whether market, bytecode, metadata, age, and transaction evidence resolved; it is not a probability of correctness or profit.",
+        },
+        "limitations": limitations,
+        "sources": ["DexScreener public API", "public Base RPC eth_getCode/eth_call"],
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 @app.get("/intel/crypto")
 async def intel_crypto(ids: str = Query("bitcoin,ethereum", max_length=300), vs: str = Query("usd", max_length=20)):
     clean_ids=",".join(x.strip().lower() for x in ids.split(",") if x.strip() and x.strip().replace("-","").isalnum())[:300]
@@ -1816,6 +2240,12 @@ FIATDOCK_MCP_TOOLS = [
         "inputSchema": {"type":"object","properties":{"address":{"type":"string","description":"Token contract address"},"chain":{"type":"string","default":"base"}},"required":["address"]},
     },
     {
+        "name": "token_decision_verdict",
+        "title": "Token Decision Verdict",
+        "description": "Premium composite token verdict combining indexed liquidity, pair age, transaction behavior, bytecode facts, and ERC-20 metadata into a transparent weighted decision. Intended for FiatDock paid marketplace calls.",
+        "inputSchema": {"type":"object","properties":{"address":{"type":"string","description":"Token contract address"},"chain":{"type":"string","default":"base"}},"required":["address"]},
+    },
+    {
         "name": "clean_web_extraction",
         "title": "Clean Web Extraction",
         "description": "Extract one public webpage as clean Markdown-like text with robots.txt permission checks. Intended for FiatDock paid marketplace calls.",
@@ -1870,6 +2300,8 @@ async def fiatdock_mcp_call(name: str, arguments: dict[str, Any]) -> dict[str, A
     try:
         if name == "token_security_scan":
             return mcp_result_payload(await intel_token(address=str(args.get("address") or ""), chain=str(args.get("chain") or "base")))
+        if name == "token_decision_verdict":
+            return mcp_result_payload(await intel_token_verdict(address=str(args.get("address") or ""), chain=str(args.get("chain") or "base")))
         if name == "clean_web_extraction":
             return mcp_result_payload(await web_read(url=str(args.get("url") or "")))
         if name == "structured_web_extraction":
