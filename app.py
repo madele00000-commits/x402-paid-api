@@ -52,6 +52,7 @@ DEEP_CONTRACT_PRICE = os.getenv("DEEP_CONTRACT_PRICE", "$0.05")
 MICRO_PRICE = os.getenv("MICRO_PRICE", "$0.001")
 UUID_PRICE = os.getenv("UUID_PRICE", "$0.001")
 EXTRACT_PRICE = os.getenv("EXTRACT_PRICE", "$0.002")
+RENDER_PRICE = os.getenv("RENDER_PRICE", "$0.005")
 TOKEN_INTEL_PRICE = os.getenv("TOKEN_INTEL_PRICE", "$0.01")
 TOKEN_VERDICT_PRICE = os.getenv("TOKEN_VERDICT_PRICE", "$0.02")
 GAS_PRICE = os.getenv("GAS_PRICE", "$0.01")
@@ -101,6 +102,7 @@ routes = {
     "GET /webpage/markdown": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Convert a public webpage to clean Markdown-like text with robots.txt permission check and honest source metadata","mimeType":"application/json","serviceName":"Qodnai Webpage Markdown","tags":["scraping","markdown","web"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"markdown":"# Example"}))},
     "GET /web/search": {"accepts":{"scheme":"exact","price":MICRO_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Low-cost web search results using DuckDuckGo through the public Jina Reader rendering layer, with transparent source limits","mimeType":"application/json","serviceName":"Qodnai Web Search","tags":["search","web","scraping"],"extensions":declare_discovery_extension(input={"q":"x402 protocol"},input_schema={"type":"object","properties":{"q":{"type":"string"}},"required":["q"]},output=OutputConfig(example={"query":"x402","results":[]}))},
     "GET /web/extract": {"accepts":{"scheme":"exact","price":EXTRACT_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Structured extraction from a public webpage using optional CSS selectors plus metadata/text extraction","mimeType":"application/json","serviceName":"Qodnai Structured Web Extract","tags":["extraction","scraping","structured-data"],"extensions":declare_discovery_extension(input={"url":"https://example.com","selector":"h1"},input_schema={"type":"object","properties":{"url":{"type":"string"},"selector":{"type":"string"}},"required":["url"]},output=OutputConfig(example={"matches":[]}))},
+    "GET /web/render": {"accepts":{"scheme":"exact","price":RENDER_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Rendered public webpage extraction returning clean main-content Markdown, title, metadata, timing, and honest upstream errors through Jina Reader","mimeType":"application/json","serviceName":"Qodnai Rendered Web Extract","tags":["web","rendering","extraction","markdown"],"extensions":declare_discovery_extension(input={"url":"https://example.com"},input_schema={"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]},output=OutputConfig(example={"final_url":"https://example.com/","title":"Example Domain","markdown":"Example Domain","word_count":20,"source":"jina-reader"}))},
     "GET /chain/gas": {"accepts":{"scheme":"exact","price":GAS_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Base gas oracle: current base/priority fees in wei and gwei with transparent public-RPC provenance","mimeType":"application/json","serviceName":"Qodnai Base Gas Oracle","tags":["base","gas","onchain","commodity"],"extensions":declare_discovery_extension(input={"units":"both"},input_schema={"type":"object","properties":{"units":{"type":"string"}}},output=OutputConfig(example={"chain":"base","gas_price_gwei":0.01}))},
     "GET /chain/tx/decode": {"accepts":{"scheme":"exact","price":TX_DECODE_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Decode a Base transaction: status, value, selector, ERC-20 transfers, and x402 builder-code attribution when present","mimeType":"application/json","serviceName":"Qodnai Base Transaction Decoder","tags":["base","transaction","decoder","onchain"],"extensions":declare_discovery_extension(input={"hash":"0x..."},input_schema={"type":"object","properties":{"hash":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"hash":"0x...","transfers":[]}))},
     "GET /chain/receipt/verify": {"accepts":{"scheme":"exact","price":RECEIPT_VERIFY_PRICE,"network":NETWORK,"payTo":PAY_TO},"description":"Verify whether a Base USDC receipt matches expected payer, payee, and amount using public chain data","mimeType":"application/json","serviceName":"Qodnai Receipt Verify","tags":["base","receipt","x402","verification"],"extensions":declare_discovery_extension(input={"hash":"0x...","payer":"0x...","payee":"0x...","amount":"0.01"},input_schema={"type":"object","properties":{"hash":{"type":"string"},"payer":{"type":"string"},"payee":{"type":"string"},"amount":{"type":"string"}},"required":["hash"]},output=OutputConfig(example={"verified":True}))},
@@ -630,6 +632,7 @@ MCP_TOOLS = [
     ("fx_rate", f"Convert an amount between fiat currencies using current reference rates. Price {FX_PRICE}.", {"type":"object","properties":{"base":{"type":"string","default":"USD"},"quote":{"type":"string","default":"EUR"},"amount":{"type":"number","default":1}}}, "/fx/rate"),
     ("stock_quote", f"Latest public equity quote snapshot for a ticker. Price {STOCK_PRICE}.", {"type":"object","properties":{"symbol":{"type":"string","default":"AAPL"}}}, "/stock/quote"),
     ("web_read", f"Read one public webpage as clean Markdown-like text with robots.txt permission checks. Price {WEB_READ_PRICE}.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/web/read"),
+    ("web_render", f"Rendered public webpage extraction through Jina Reader with clean Markdown, metadata, and honest upstream errors. Price {RENDER_PRICE}.", {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}, "/web/render"),
     ("web_search", f"Low-cost web search results with transparent source limits. Price {MICRO_PRICE}.", {"type":"object","properties":{"q":{"type":"string","description":"search query"}},"required":["q"]}, "/web/search"),
     ("secure_random", f"Cryptographically secure random integer, hex token or UUID. Price {MICRO_PRICE}.", {"type":"object","properties":{"type":{"type":"string","enum":["integer","hex","uuid"],"default":"integer"},"min":{"type":"number"},"max":{"type":"number"}}}, "/random"),
     ("weather", f"Current weather and short forecast for latitude/longitude. Price {MICRO_PRICE}.", {"type":"object","properties":{"latitude":{"type":"number"},"longitude":{"type":"number"}},"required":["latitude","longitude"]}, "/weather"),
@@ -783,6 +786,7 @@ async def root() -> dict[str, Any]:
             "/web/read": {"price": WEB_READ_PRICE, "query": "url=https://example.com"},
             "/stock/quote": {"price": STOCK_PRICE, "query": "symbol=AAPL"},
             "/web/extract": {"price": EXTRACT_PRICE, "query": "url=https://example.com&selector=h1"},
+            "/web/render": {"price": RENDER_PRICE, "query": "url=https://example.com"},
             "/intel/wallet-risk": {"price": WALLET_PRICE, "query": "address=0x..."},
             "/scan/contract/deep": {"price": DEEP_CONTRACT_PRICE, "query": "address=0x..."},
             "/intel/token": {"price": TOKEN_INTEL_PRICE, "query": "address=0x...&chain=base"},
@@ -1340,6 +1344,80 @@ async def web_extract(url:str=Query(...,min_length=4,max_length=2048),selector:s
    matches=[{'text':x.get_text(' ',strip=True)[:500],'html':str(x)[:800]} for x in soup.select(selector)[:25]]
   except Exception as e: return JSONResponse({'error':'selector extraction failed','detail':type(e).__name__+': '+str(e)[:120]},status_code=400)
  return {'url':target,'final_url':str(r.url),'status':r.status_code,'metadata':{k:snap.get(k) for k in ['title','meta_description','text_chars','word_count','link_count','external_link_count']},'selector':selector or None,'matches':matches,'robots_url':robots,'source':'direct origin fetch; extraction local','retrieved_at':datetime.now(timezone.utc).isoformat()}
+
+
+
+def parse_jina_reader_output(body: str) -> dict[str, Any]:
+    title = final_url = published_time = None
+    warnings = []
+    lines = body.splitlines()
+    content_start = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith('Title:') and title is None:
+            title = stripped.split(':', 1)[1].strip() or None
+        elif stripped.startswith('URL Source:') and final_url is None:
+            final_url = stripped.split(':', 1)[1].strip() or None
+        elif stripped.startswith('Published Time:') and published_time is None:
+            published_time = stripped.split(':', 1)[1].strip() or None
+        elif stripped.startswith('Warning:'):
+            warnings.append(stripped.split(':', 1)[1].strip())
+        elif stripped == 'Markdown Content:':
+            content_start = index + 1
+            break
+    markdown = '\n'.join(lines[content_start:]).strip() if content_start is not None else body.strip()
+    target_error = next((w for w in warnings if w.lower().startswith('target url returned error')), None)
+    return {'title': title, 'final_url': final_url, 'published_time': published_time, 'warnings': warnings, 'target_error': target_error, 'markdown': markdown}
+
+
+@app.get('/web/render')
+async def web_render(url: str = Query(..., min_length=4, max_length=2048)):
+    target, error = validate_target(url)
+    if error or not target:
+        return JSONResponse({'error': error or 'invalid target'}, status_code=400)
+    allowed, robots = robots_allowed(target)
+    if not allowed:
+        return JSONResponse({'error': 'robots.txt disallows automated fetching of this URL', 'robots_url': robots}, status_code=403)
+    started = time.time()
+    reader_url = 'https://r.jina.ai/' + target
+    try:
+        timeout = httpx.Timeout(20.0, connect=5.0)
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers={'User-Agent': 'QodnaiRender/0.1', 'Accept': 'text/plain'}) as client:
+            response = await asyncio.wait_for(client.get(reader_url), timeout=20)
+    except Exception as exc:
+        return JSONResponse({'error': 'jina reader upstream unavailable', 'detail': type(exc).__name__ + ': ' + str(exc)[:160], 'url': target, 'source': 'jina-reader', 'fetch_time_ms': int((time.time() - started) * 1000)}, status_code=502)
+    fetch_ms = int((time.time() - started) * 1000)
+    body = response.text[:150000]
+    if response.status_code >= 400:
+        return JSONResponse({'error': 'jina reader upstream error', 'upstream_status': response.status_code, 'upstream_body': body[:1200], 'url': target, 'source': 'jina-reader', 'fetch_time_ms': fetch_ms}, status_code=502)
+    parsed = parse_jina_reader_output(response.text)
+    full_markdown = parsed['markdown']
+    markdown = full_markdown[:150000]
+    word_count = len(re.findall(r"\b[\w'-]+\b", full_markdown))
+    result = {
+        'url': target,
+        'final_url': parsed['final_url'] or target,
+        'title': parsed['title'],
+        'markdown': markdown,
+        'word_count': word_count,
+        'fetch_time_ms': fetch_ms,
+        'source': 'jina-reader',
+        'robots_url': robots,
+        'metadata': {
+            'published_time': parsed['published_time'],
+            'warnings': parsed['warnings'],
+            'upstream_status': response.status_code,
+            'upstream_content_type': response.headers.get('content-type'),
+            'jina_usage_tokens': response.headers.get('x-usage-tokens'),
+            'jina_rate_limit_remaining': response.headers.get('x-ratelimit-remaining'),
+            'markdown_chars': len(full_markdown),
+            'content_truncated': len(full_markdown) > len(markdown),
+        },
+        'retrieved_at': datetime.now(timezone.utc).isoformat(),
+    }
+    if parsed['target_error']:
+        result['upstream_target_error'] = parsed['target_error']
+    return result
 
 
 
@@ -2258,6 +2336,12 @@ FIATDOCK_MCP_TOOLS = [
         "inputSchema": {"type":"object","properties":{"url":{"type":"string","format":"uri"},"selector":{"type":"string"}},"required":["url"]},
     },
     {
+        "name": "rendered_web_extraction",
+        "title": "Rendered Web Extraction",
+        "description": "Extract one public webpage through the Jina Reader rendering layer as clean Markdown with title, metadata, timing, and honest upstream errors. Intended for FiatDock paid marketplace calls.",
+        "inputSchema": {"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]},
+    },
+    {
         "name": "domain_risk_check",
         "title": "Domain Risk Check",
         "description": "Fast phishing and typosquat domain risk check using transparent lexical and DNS signals. Intended for FiatDock paid marketplace calls.",
@@ -2306,6 +2390,8 @@ async def fiatdock_mcp_call(name: str, arguments: dict[str, Any]) -> dict[str, A
             return mcp_result_payload(await web_read(url=str(args.get("url") or "")))
         if name == "structured_web_extraction":
             return mcp_result_payload(await web_extract(url=str(args.get("url") or ""), selector=str(args.get("selector") or "")))
+        if name == "rendered_web_extraction":
+            return mcp_result_payload(await web_render(url=str(args.get("url") or "")))
         if name == "domain_risk_check":
             return mcp_result_payload(await security_domain_check(domain=str(args.get("domain") or "")))
         if name == "base_gas_oracle":

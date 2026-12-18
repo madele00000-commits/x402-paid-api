@@ -47,6 +47,7 @@ tool('token_metadata', '$0.001', 'Resolve ERC-20 token metadata on Base.', { add
 tool('fx_rate', '$0.001', 'Convert an amount between fiat currencies using current reference rates.', { base: z.string().default('USD'), quote: z.string().default('EUR'), amount: z.number().default(1) }, '/fx/rate');
 tool('stock_quote', '$0.002', 'Latest public equity quote snapshot for a ticker.', { symbol: z.string().default('AAPL') }, '/stock/quote');
 tool('web_read', '$0.001', 'Read one public webpage as clean Markdown-like text with robots.txt permission checks.', { url: z.string().url() }, '/web/read');
+tool('web_render', '$0.005', 'Rendered public webpage extraction through Jina Reader with clean Markdown, metadata, and honest upstream errors.', { url: z.string().url() }, '/web/render');
 tool('web_search', '$0.001', 'Low-cost web search results with transparent source limits.', { q: z.string().describe('search query') }, '/web/search');
 tool('secure_random', '$0.001', 'Cryptographically secure random integer, hex token or UUID.', { type: z.enum(['integer','hex','uuid']).default('integer'), min: z.number().optional(), max: z.number().optional() }, '/random');
 tool('weather', '$0.001', 'Current weather and short forecast for latitude/longitude.', { latitude: z.number(), longitude: z.number() }, '/weather');

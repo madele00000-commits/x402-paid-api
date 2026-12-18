@@ -55,6 +55,7 @@ Current production catalog:
 | `GET /webpage/markdown` | $0.001 | Robots-aware public webpage-to-Markdown conversion |
 | `GET /web/search` | $0.001 | Low-cost DuckDuckGo/Jina-rendered web search results |
 | `GET /web/extract` | $0.002 | Robots-aware structured extraction with optional CSS selector |
+| `GET /web/render` | $0.005 | Robots-aware rendered webpage extraction through Jina Reader |
 | `GET /chain/gas` | $0.01 | Base gas oracle: base/priority fees with public-RPC provenance |
 | `GET /chain/tx/decode` | $0.002 | Decode a Base transaction: status, value, selector, ERC-20 transfers |
 | `GET /chain/receipt/verify` | $0.01 | Verify a Base USDC receipt against payer, payee and amount |
