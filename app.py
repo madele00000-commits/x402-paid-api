@@ -592,6 +592,36 @@ def okx_param_error(path: str, query) -> str | None:
                 return "parameter url must be an http(s) URL or a bare hostname containing a dot"
     return None
 
+
+async def verify_redemption_tx(tx_hash: str, price: str) -> bool:
+    """On-chain result-locker: a past USDC payment to us (within 72h, amount >= price)
+    redeems a repeat call without double-charging. The chain is the database."""
+    try:
+        if not re.fullmatch(r"0x[0-9a-fA-F]{64}", tx_hash or ""):
+            return False
+        decoded = await chain_tx_decode(tx_hash)
+        if isinstance(decoded, JSONResponse) or decoded.get('status') != 'success':
+            return False
+        block_hex = decoded.get('block')
+        if block_hex:
+            blk = await base_rpc('eth_getBlockByNumber', [hex(block_hex) if isinstance(block_hex, int) else block_hex, False])
+            ts = int((blk or {}).get('timestamp', '0x0'), 16) if isinstance((blk or {}).get('timestamp'), str) else 0
+            if ts and (datetime.now(timezone.utc).timestamp() - ts) > 72 * 3600:
+                return False
+        USDC = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+        need = Decimal(price.lstrip('$')) * Decimal(10**6)
+        for tr in decoded.get('transfers_full') or decoded.get('transfers', []):
+            if str(tr.get('token', '')).lower() == USDC and str(tr.get('to', '')).lower() == PAY_TO.lower():
+                try:
+                    if Decimal(tr['raw_amount']) >= need:
+                        return True
+                except Exception:
+                    pass
+    except Exception as e:
+        print(f"[redeem] verify error: {type(e).__name__}: {str(e)[:100]}")
+    return False
+
+
 @app.middleware("http")
 async def payment_gate(request: Request, call_next):
     if os.getenv("X402_DISABLE_PAYWALL") == "true":
@@ -610,6 +640,16 @@ async def payment_gate(request: Request, call_next):
         response = await xlayer_payment_middleware(request, call_next)
         print(f"[okx-gate] final_status={response.status_code}")
         return response
+    redemption_tx = request.headers.get("x-redemption-tx") or request.query_params.get("redemption_tx") or ""
+    if redemption_tx:
+        key = f"{request.method} {request.url.path}"
+        cfg = routes.get(key)
+        if cfg and await verify_redemption_tx(redemption_tx, cfg["accepts"]["price"]):
+            print(f"[redeem] FREE re-serve {key} via {redemption_tx[:18]}…")
+            response = await call_next(request)
+            response.headers["x-redemption"] = "honored"
+            return response
+        print(f"[redeem] REJECTED {key} via {redemption_tx[:18]}…")
     skyfire_token = request.headers.get("kyapay-token") or request.headers.get("skyfire-pay-id")
     skyfire_amount = skyfire_price_for(request)
     if skyfire_token and skyfire_amount:
@@ -673,6 +713,7 @@ async def x402_refund_policy() -> dict[str, Any]:
             "double_charge": "Retrying a request with the same payment payload never results in a second charge; facilitator replay protection applies.",
             "honest_pricing": "The price in the 402 challenge is the exact amount charged. No quote inflation.",
             "claim_window_hours": 72,
+            "result_locker": "Retry any endpoint within 72h with header x-redemption-tx set to your original payment transaction hash and the call is served without a second charge (verified on-chain).",
         },
         "how_to_claim": {
             "channel": "email",
