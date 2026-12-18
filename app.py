@@ -690,7 +690,7 @@ async def x402_reliability() -> dict[str, Any]:
     return {
         "seller": "x402.qodn.site",
         "payTo": PAY_TO,
-        "self_monitoring": "Daily 01:43 UTC probe settlements from our own uptime monitor are honestly disclosed and are not customer revenue.",
+        "no_self_dealing": "We operate no self-paying monitors. Every settled payment on our endpoints comes from an external wallet we do not control.",
         "design": [
             "Idempotent upstream lookups where the upstream API supports them.",
             "Explicit 502/504 errors instead of empty bodies on upstream failure, so failures are detectable and refundable.",
