@@ -613,7 +613,7 @@ async def verify_redemption_tx(tx_hash: str, price: str) -> bool:
         for tr in decoded.get('transfers_full') or decoded.get('transfers', []):
             if str(tr.get('token', '')).lower() == USDC and str(tr.get('to', '')).lower() == PAY_TO.lower():
                 try:
-                    if Decimal(tr['raw_amount']) >= need:
+                    if Decimal(tr['raw_amount']) == need:
                         return True
                 except Exception:
                     pass
@@ -645,10 +645,20 @@ async def payment_gate(request: Request, call_next):
         key = f"{request.method} {request.url.path}"
         cfg = routes.get(key)
         if cfg and await verify_redemption_tx(redemption_tx, cfg["accepts"]["price"]):
-            print(f"[redeem] FREE re-serve {key} via {redemption_tx[:18]}…")
-            response = await call_next(request)
-            response.headers["x-redemption"] = "honored"
-            return response
+            global _redeem_counts
+            try:
+                _redeem_counts
+            except NameError:
+                _redeem_counts = {}
+            count = _redeem_counts.get(redemption_tx, 0)
+            if count >= 100:
+                print(f"[redeem] CAP hit {redemption_tx[:18]}…")
+            else:
+                _redeem_counts[redemption_tx] = count + 1
+                print(f"[redeem] FREE re-serve {key} via {redemption_tx[:18]}… n={count+1}")
+                response = await call_next(request)
+                response.headers["x-redemption"] = "honored"
+                return response
         print(f"[redeem] REJECTED {key} via {redemption_tx[:18]}…")
     skyfire_token = request.headers.get("kyapay-token") or request.headers.get("skyfire-pay-id")
     skyfire_amount = skyfire_price_for(request)
@@ -713,7 +723,7 @@ async def x402_refund_policy() -> dict[str, Any]:
             "double_charge": "Retrying a request with the same payment payload never results in a second charge; facilitator replay protection applies.",
             "honest_pricing": "The price in the 402 challenge is the exact amount charged. No quote inflation.",
             "claim_window_hours": 72,
-            "result_locker": "Retry any endpoint within 72h with header x-redemption-tx set to your original payment transaction hash and the call is served without a second charge (verified on-chain).",
+            "result_locker": "Retry any endpoint within 72h with header x-redemption-tx set to your original payment transaction hash and the call is served without a second charge (verified on-chain; exact-price match, best-effort per-receipt rate cap).",
         },
         "how_to_claim": {
             "channel": "email",
