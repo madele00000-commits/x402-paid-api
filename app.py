@@ -657,6 +657,50 @@ async def x402list_ownership() -> str:
     return "x402list-verify-LWKt0jyzSQ6IDTRFVbSKAvqkfNEAVhYZZQ2H9OmPg5U\n"
 
 
+@app.get("/.well-known/x402-refund-policy")
+async def x402_refund_policy() -> dict[str, Any]:
+    return {
+        "version": "1.0",
+        "seller": {
+            "name": "Qodnai",
+            "domain": "x402.qodn.site",
+            "payTo": PAY_TO,
+            "asset": "USDC",
+            "network": "eip155:8453",
+        },
+        "promise": {
+            "non_delivery": "If a payment settles but the endpoint does not return a usable response (HTTP error, empty body, or provider failure), the payment is refundable in full.",
+            "double_charge": "Retrying a request with the same payment payload never results in a second charge; facilitator replay protection applies.",
+            "honest_pricing": "The price in the 402 challenge is the exact amount charged. No quote inflation.",
+            "claim_window_hours": 72,
+        },
+        "how_to_claim": {
+            "channel": "email",
+            "address": "madele00000@gmail.com",
+            "include": ["payment transaction hash", "endpoint path", "approximate UTC time"],
+            "resolution": "Full USDC refund to the payer address within 48 hours of a verified claim.",
+        },
+        "binding": "This policy is served from the same domain that serves the paid endpoints and identifies the same payTo address as the 402 challenges; the domain identity is the seller identity.",
+        "updated": "2026-12-18",
+    }
+
+
+@app.get("/.well-known/x402-reliability")
+async def x402_reliability() -> dict[str, Any]:
+    return {
+        "seller": "x402.qodn.site",
+        "payTo": PAY_TO,
+        "self_monitoring": "Daily 01:43 UTC probe settlements from our own uptime monitor are honestly disclosed and are not customer revenue.",
+        "design": [
+            "Idempotent upstream lookups where the upstream API supports them.",
+            "Explicit 502/504 errors instead of empty bodies on upstream failure, so failures are detectable and refundable.",
+            "Facilitator-verified settlement before fulfillment; no double-fulfillment on retry.",
+        ],
+        "refund_policy": "/.well-known/x402-refund-policy",
+        "updated": "2026-12-18",
+    }
+
+
 @app.get("/llms.txt", response_class=PlainTextResponse)
 async def llms_txt() -> str:
     lines = [
