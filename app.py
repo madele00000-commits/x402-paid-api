@@ -144,7 +144,7 @@ routes = {
         "description":"x402 trust and settlement oracle: unpaid probe validation plus chunked Base USDC settlement evidence for the advertised payTo address",
         "mimeType":"application/json","serviceName":"Qodnai x402 Trust Oracle","tags":["x402","trust","settlement","oracle","base","security"],
         "extensions":declare_discovery_extension(
-            input={"url":"https://x402.qodn.site/weather"},
+            input={"url":"https://x402.qodn.online/weather"},
             input_schema={"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]},
             output=OutputConfig(example={"verdict":"established","confidence":90,"signals":[],"settlement_evidence":{},"payment_requirements":{},"methodology":"transparent probe plus settlement evidence","limitations":"bounded public-chain evidence"}),
         ),
@@ -713,7 +713,7 @@ async def x402_refund_policy() -> dict[str, Any]:
         "version": "1.0",
         "seller": {
             "name": "Qodnai",
-            "domain": "x402.qodn.site",
+            "domain": "x402.qodn.online",
             "payTo": PAY_TO,
             "asset": "USDC",
             "network": "eip155:8453",
@@ -739,7 +739,7 @@ async def x402_refund_policy() -> dict[str, Any]:
 @app.get("/.well-known/x402-reliability")
 async def x402_reliability() -> dict[str, Any]:
     return {
-        "seller": "x402.qodn.site",
+        "seller": "x402.qodn.online",
         "payTo": PAY_TO,
         "no_self_dealing": "We operate no self-paying monitors. Every settled payment on our endpoints comes from an external wallet we do not control.",
         "design": [
@@ -954,7 +954,7 @@ async def root() -> dict[str, Any]:
             "/scan/contract/deep": {"price": DEEP_CONTRACT_PRICE, "query": "address=0x..."},
             "/intel/token": {"price": TOKEN_INTEL_PRICE, "query": "address=0x...&chain=base"},
             "/intel/token/verdict": {"price": TOKEN_VERDICT_PRICE, "query": "address=0x...&chain=base"},
-            "/x402/oracle": {"price": X402_ORACLE_PRICE, "query": "url=https://x402.qodn.site/weather"},
+            "/x402/oracle": {"price": X402_ORACLE_PRICE, "query": "url=https://x402.qodn.online/weather"},
             "/intel/crypto": {"price": CRYPTO_PRICE, "query": "ids=bitcoin,ethereum&vs=usd"},
             "/intel/github-repo": {"price": GITHUB_PRICE, "query": "repo=vercel/next.js"},
             "/intel/webpage": {"price": WEBPAGE_PRICE, "query": "url=https://example.com"},
